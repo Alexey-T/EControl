@@ -72,6 +72,10 @@ type
     function CompProc(AValuePtr: PRange; AKey: integer): integer;
     // CompProcSofter returns 0 also when APos is at the range end
     function CompProcSofter(AValuePtr: PRange; AKey: integer): integer;
+    // CompProcAtPoint gives the same 3-way result as CompProc, but for a
+    // (column, line) point, and reads PointStart/PointEnd only: never
+    // StartPos/EndPos, which are not adjusted after a fast-parse splice
+    function CompProcAtPoint(AValuePtr: PRange; AX, AY: integer): integer;
     function CompProcForLine(AValuePtr: PRange; ALine: integer): integer;
     function CompLines(AItemIndex, ALine: integer): integer;
   public
@@ -95,6 +99,16 @@ type
     // First which has Y>=ALine
     function FindFirstAtOrAfterLine(ALine: integer): integer;
     function FindFirstContainingLine(ALine: integer): integer;
+    // Point-based twins of FindNextAt/FindPriorAt/FindAt: binary search
+    // by PointStart/PointEnd (column, line); the order of the list by
+    // PointStart is the same as by StartPos, so the same bsearch runs.
+    // Unlike the offset-based searches they never read StartPos/EndPos
+    // At point or next
+    function FindNextAtPoint(AX, AY: integer): integer;
+    // At point or prior
+    function FindPriorAtPoint(AX, AY: integer): integer;
+    // At point exactly, -1 if the point is between tokens
+    function FindAtPoint(AX, AY: integer): integer;
   end;
 
   TecRangeList = GRangeList<TRange>;
@@ -247,6 +261,24 @@ begin
     Result := -1;
 end;
 
+function GRangeList<GRange>.CompProcAtPoint(AValuePtr: PRange; AX, AY: integer): integer;
+begin
+  // the same 3-way result as CompProc, by the range points only:
+  // 1 = range starts after the point, -1 = range ends at or before
+  // the point (the end is exclusive, like EndPos in CompProc), 0 = the
+  // point is inside the range; multi-line ranges are supported, the
+  // column is compared only when the line is the range's start/end line
+  if (AValuePtr^.PointStart.Y > AY) or
+     ((AValuePtr^.PointStart.Y = AY) and (AValuePtr^.PointStart.X > AX)) then
+    Result := 1
+  else
+  if (AValuePtr^.PointEnd.Y < AY) or
+     ((AValuePtr^.PointEnd.Y = AY) and (AValuePtr^.PointEnd.X <= AX)) then
+    Result := -1
+  else
+    Result := 0;
+end;
+
 function GRangeList<GRange>.CompProcForLine(AValuePtr: PRange; ALine: integer): integer;
 begin
   if AValuePtr^.PointStart.Y > ALine then
@@ -387,6 +419,75 @@ begin
   begin
     I := (L + H) shr 1;
     Diff := CompProcSofter(InternalItems[I], APos);
+    if Diff < 0 then
+      L := I + 1
+    else
+    if Diff = 0 then
+      Exit(I)
+    else
+      H := I - 1;
+  end;
+end;
+
+function GRangeList<GRange>.FindNextAtPoint(AX, AY: integer): integer;
+begin
+  Result := FindPriorAtPoint(AX, AY);
+  if Result = -1 then
+   begin
+     if Count > 0 then Result := 0
+   end else
+   if CompProcAtPoint(InternalItems[Result], AX, AY) < 0 then
+    if Result < Count - 1 then Inc(Result)
+     else Result := -1;
+end;
+
+function GRangeList<GRange>.FindPriorAtPoint(AX, AY: integer): integer;
+var
+  H, I, Diff, NCount: Integer;
+begin
+  NCount := Count;
+  if NCount = 0 then
+    Exit(-1);
+
+  Result := 0;
+  H := NCount - 1;
+  while Result <= H do
+  begin
+    I := (Result + H) shr 1;
+    Diff := CompProcAtPoint(InternalItems[i], AX, AY);
+    if Diff < 0 then
+      Result := I + 1
+    else
+    begin
+      if Diff = 0 then
+        Exit(I);
+      H := I - 1;
+    end;
+  end;
+
+  if Result >= NCount then
+    Result := NCount - 1
+  else
+  if Result > 0 then
+    if CompProcAtPoint(InternalItems[i], AX, AY) > 0 then
+      Dec(Result);
+end;
+
+function GRangeList<GRange>.FindAtPoint(AX, AY: integer): integer;
+var
+  L, H, I, Diff, NCount: Integer;
+begin
+  Result := -1;
+  NCount := Count;
+  if NCount = 0 then
+    Exit;
+
+  L := 0;
+  H := NCount - 1;
+  while L <= H do
+  begin
+    I := (L + H) shr 1;
+    Diff := CompProcAtPoint(InternalItems[I], AX, AY);
     if Diff < 0 then
       L := I + 1
     else
