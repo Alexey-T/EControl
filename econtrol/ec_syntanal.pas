@@ -1393,16 +1393,19 @@ end;
 function TecSyntToken.GetStr(const Source: ecString; ATrimLeft: boolean=False): ecString;
 // Alexey: added ATrimLeft
 var
-  St, Len: integer;
+  St, Len, LenSource: integer;
 begin
   St := Range.StartPos+1;
   Len := Range.EndPos - Range.StartPos;
   if ATrimLeft then
-    while (Len>0) and (St>0) and (St<=Length(Source)) and IsSpaceChar(Source[St]) do
+  begin
+    LenSource := Length(Source);
+    while (Len>0) and (St<=LenSource) and IsSpaceChar(Source[St]) do
     begin
       Inc(St);
       Dec(Len);
     end;
+  end;
   Result := Copy(Source, St, Len);
 end;
 
