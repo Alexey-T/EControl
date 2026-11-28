@@ -4308,9 +4308,9 @@ function TecClientSyntAnalyzer.SpliceLineFragment(AFragment: TecClientSyntAnalyz
 var
   //data of the nested functions below (the rest of the vars is declared
   //below them, as close to the main body as the compiler allows)
-  Map: array of integer;
+  lMap: array of integer;
+  lRelaxWordConds: array of TecSingleTagCondition;
   NFirst, NLast, NDcnt: integer;
-  RelaxWordConds: array of TecSingleTagCondition;
 
   //fragment token A vs old token B, AOffset = position of the fragment
   //begin in coordinates of the old text
@@ -4333,7 +4333,7 @@ var
     else
     if AOld >= NFirst then
     begin
-      ANew := Map[AOld - NFirst];
+      ANew := lMap[AOld - NFirst];
       Result := ANew >= 0;
     end;
   end;
@@ -4368,37 +4368,35 @@ var
     Result := False;
     if (AOld^.TokenType < 0) or (AOld^.TokenType > 31) then Exit;
     if (ANew^.TokenType < 0) or (ANew^.TokenType > 31) then Exit;
-    for k := 0 to High(RelaxWordConds) do
-      if RelaxWordConds[k].CheckToken(AOldSrc, AOld) <>
-         RelaxWordConds[k].CheckToken(ANewSrc, ANew) then Exit;
+    for k := 0 to High(lRelaxWordConds) do
+      if lRelaxWordConds[k].CheckToken(AOldSrc, AOld) <>
+         lRelaxWordConds[k].CheckToken(ANewSrc, ANew) then Exit;
     Result := True;
   end;
 
 var
-  //data of the main body only
-  FT: TecTokenList;
-  FR: TecPublicDataFoldRanges;
-  FragUsed: array of boolean;
-  FragToks: array of TecSyntToken;
-  States: array of TecStateChange;
-  Tok: TecSyntToken;
-  Sc: TecStateChange;
-  R: TecTextRange;
-  Sub: PecSubLexerRange;
-  BlRule: TecTagBlockCondition;
-  Cond: TecSingleTagCondition;
+  lTokenList: TecTokenList;
+  lRangeList: TecPublicDataFoldRanges;
+  lFragUsed: array of boolean;
+  lFragTokens: array of TecSyntToken;
+  lStateChanges: array of TecStateChange;
+  lToken: TecSyntToken;
+  lStateChange: TecStateChange;
+  lRange: TecTextRange;
+  lSubRange: PecSubLexerRange;
+  lBlockRule: TecTagBlockCondition;
+  lCond: TecSingleTagCondition;
+  lSavedTokens: array of TecSyntToken;
   SOld, SPartial, SNewFull: UnicodeString;
-  SaveTok: array of TecSyntToken;
   NStart, NLenOld, NLenNew, NCp, NCs, NDlt: integer;
   NCount, NKeep, NWin, NWinEnd: integer;
   NFragStart, NFragsCnt, NPreNew, NSufFrag, NSufOld: integer;
-  NWinCnt: integer;
-  RefIdx, NLineY, NLineY2: integer;
+  NWinCnt, NRefIdx, NLineY, NLineY2: integer;
+  NIndexOld, NIndexNew: integer;
   bFound, bCntChanged: boolean;
   bSomeOld, bSomeNew, bAllOld, bAllNew: boolean;
-  bIndent, bOldBlank, bNewBlank: boolean;
+  bIndentedFolding, bBlankOld, bBlankNew: boolean;
   bPrependBreak: boolean;
-  NOldInd, NNewInd: integer;
   i, j, k, idx: integer;
 
 begin
@@ -4471,13 +4469,13 @@ begin
   //without such kinds (e.g. Jinja2, Gherkin of the CudaText lexers)
   //has the auto-close inert, so its range ends don't depend on the
   //indentation or on the bracket balance
-  bIndent := FOwner.IndentBasedFolding;
-  if bIndent then
+  bIndentedFolding := FOwner.IndentBasedFolding;
+  if bIndentedFolding then
   begin
-    NOldInd := LineIndent(SOld, bOldBlank);
-    NNewInd := LineIndent(ANewLineText, bNewBlank);
-    if (bOldBlank <> bNewBlank) or
-      (not bOldBlank and (NOldInd <> NNewInd)) then
+    NIndexOld := LineIndent(SOld, bBlankOld);
+    NIndexNew := LineIndent(ANewLineText, bBlankNew);
+    if (bBlankOld <> bBlankNew) or
+      (not bBlankOld and (NIndexOld <> NIndexNew)) then
     begin
       AReason:= 'indent_change';
       Exit;
@@ -4574,8 +4572,8 @@ begin
   end;
   //read the fragment data directly: no publish of the fragment (it is
   //shown nowhere), FTagList holds the parsed tokens already
-  FT := AFragment.FTagList;
-  NFragsCnt := FT.Count;
+  lTokenList := AFragment.FTagList;
+  NFragsCnt := lTokenList.Count;
 
   //a token captured the appended line-break: multi-line token. With the
   //prepended break the edited line is line 1 of the fragment, so a token
@@ -4583,24 +4581,24 @@ begin
   //break char, or an "\A"-anchored rule) is rejected too
   for i := 0 to NFragsCnt - 1 do
   begin
-    Tok := FT.InternalGet(i)^;
+    lToken := lTokenList.InternalGet(i)^;
     if bPrependBreak then
     begin
-      if (Tok.Range.PointStart.Y <> 1) or (Tok.Range.PointEnd.Y > 1) then
+      if (lToken.Range.PointStart.Y <> 1) or (lToken.Range.PointEnd.Y > 1) then
       begin
         AReason := 'mul_line_token_3';
         Exit;
       end;
     end
     else
-      if (Tok.Range.PointStart.Y > 0) or (Tok.Range.PointEnd.Y > 0) then
+      if (lToken.Range.PointStart.Y > 0) or (lToken.Range.PointEnd.Y > 0) then
       begin
         AReason := 'mul_line_token_4';
         Exit;
       end;
   end;
 
-  //sub-lexer blocks and lexer states need the context of previous lines
+  //lSubRange-lexer blocks and lexer lStateChanges need the context of previous lines
   if AFragment.PublicData.SublexRanges.Count > 0 then
   begin
     AReason := 'sublexers_exist';
@@ -4628,9 +4626,9 @@ begin
 
   for i := 0 to FSubLexerBlocks.Count - 1 do
   begin
-    Sub := FSubLexerBlocks.InternalGet(i);
-    if Sub^.Range.StartPos >= NStart + NLenOld then Break;
-    if (Sub^.Range.EndPos < 0) or (Sub^.Range.EndPos >= NStart) then
+    lSubRange := FSubLexerBlocks.InternalGet(i);
+    if lSubRange^.Range.StartPos >= NStart + NLenOld then Break;
+    if (lSubRange^.Range.EndPos < 0) or (lSubRange^.Range.EndPos >= NStart) then
     begin
       AReason := 'sublexers_range';
       Exit;
@@ -4653,7 +4651,7 @@ begin
     end;
 
   for i := 0 to NFragsCnt - 1 do
-    if FT.InternalGet(i)^.Rule is TecSubAnalyzerRule then
+    if lTokenList.InternalGet(i)^.Rule is TecSubAnalyzerRule then
     begin
       AReason := 'sublexers_rule_new';
       Exit;
@@ -4700,7 +4698,7 @@ begin
     //the next '/' a dozen lines below, while the one-line fragment
     //tokenizes it as a plain Symbol
     if (NFragStart > NStart) and
-      (FTagList.InternalGet(NKeep)^.Rule <> FT.InternalGet(0)^.Rule) then
+      (FTagList.InternalGet(NKeep)^.Rule <> lTokenList.InternalGet(0)^.Rule) then
       begin
         AReason := 'token_rule_change';
         Exit;
@@ -4709,18 +4707,18 @@ begin
 
   //data for TypeChangeSafe: all block-rule conditions with a word list,
   //skip-conditions too (a changed token can stop being the skipped word)
-  SetLength(RelaxWordConds, 0);
+  SetLength(lRelaxWordConds, 0);
   for i := 0 to FOwner.BlockRules.Count - 1 do
   begin
-    BlRule := FOwner.BlockRules[i];
-    if BlRule.BlockType in [btTagDetect, btLineBreak] then Continue;
-    for j := 0 to BlRule.ConditionList.Count - 1 do
+    lBlockRule := FOwner.BlockRules[i];
+    if lBlockRule.BlockType in [btTagDetect, btLineBreak] then Continue;
+    for j := 0 to lBlockRule.ConditionList.Count - 1 do
     begin
-      Cond := BlRule.ConditionList[j];
-      if Cond.TagList.Count > 0 then
+      lCond := lBlockRule.ConditionList[j];
+      if lCond.TagList.Count > 0 then
       begin
-        SetLength(RelaxWordConds, Length(RelaxWordConds) + 1);
-        RelaxWordConds[High(RelaxWordConds)] := Cond;
+        SetLength(lRelaxWordConds, Length(lRelaxWordConds) + 1);
+        lRelaxWordConds[High(lRelaxWordConds)] := lCond;
       end;
     end;
   end;
@@ -4735,7 +4733,7 @@ begin
   NWin := NKeep;
   NPreNew := 0;
   while (NWin < NLast) and (NPreNew < NFragsCnt) and
-    SameTok(FT.InternalGet(NPreNew)^, NFragStart, FTagList.InternalGet(NWin)^) do
+    SameTok(lTokenList.InternalGet(NPreNew)^, NFragStart, FTagList.InternalGet(NWin)^) do
   begin
     Inc(NWin);
     Inc(NPreNew);
@@ -4743,11 +4741,11 @@ begin
 
   NDlt := NLenNew - NLenOld;
   NDcnt := NFragsCnt - (NLast - NKeep);
-  SetLength(Map, NLast - NFirst);
-  for i := 0 to High(Map) do
-    Map[i] := -1;
+  SetLength(lMap, NLast - NFirst);
+  for i := 0 to High(lMap) do
+    lMap[i] := -1;
   for i := NKeep to NWin - 1 do
-    Map[i - NFirst] := i;
+    lMap[i - NFirst] := i;
 
   //tokens after the edited range: the fragment must reproduce them too,
   //then ranges pointing to them keep valid token indexes. The suffix
@@ -4759,7 +4757,7 @@ begin
   NWinEnd := NLast;
   NSufFrag := NFragsCnt;
   while (NWinEnd > NWin) and (NSufFrag > NPreNew) and
-    SameTok(FT.InternalGet(NSufFrag - 1)^, NFragStart - NDlt,
+    SameTok(lTokenList.InternalGet(NSufFrag - 1)^, NFragStart - NDlt,
       FTagList.InternalGet(NWinEnd - 1)^) do
   begin
     Dec(NWinEnd);
@@ -4767,7 +4765,7 @@ begin
   end;
   NSufOld := NLast - NWinEnd;
   for i := 0 to NSufOld - 1 do
-    Map[NWinEnd + i - NFirst] := NKeep + NSufFrag + i;
+    lMap[NWinEnd + i - NFirst] := NKeep + NSufFrag + i;
 
   //the edited region must keep matching for block rules: their rules match
   //over token sequences, a rule can fire at a token of another line with
@@ -4801,7 +4799,7 @@ begin
   begin
     for i := 0 to NWinEnd - NWin - 1 do
       if not TypeChangeSafe(Buffer.FText, FTagList.InternalGet(NWin + i),
-        AFragment.Buffer.FText, FT.InternalGet(NPreNew + i)) then
+        AFragment.Buffer.FText, lTokenList.InternalGet(NPreNew + i)) then
         begin
           AReason := 'type_safe_change';
           Exit;
@@ -4814,15 +4812,15 @@ begin
     //()[]{} inside the block extends the block end (CheckBracketsClosed),
     //so a changed token count, which can change the bracket balance of
     //the edited line, can move the ends of the ranges below
-    if bIndent then
+    if bIndentedFolding then
     begin
       AReason := 'indent_based_unclosed';
       Exit;
     end;
     for i := 0 to FRanges.Count - 1 do
     begin
-      R := TecTextRange(FRanges[i]);
-      if (R.StartIdx >= NWin) and (R.StartIdx < NWinEnd) then
+      lRange := TecTextRange(FRanges[i]);
+      if (lRange.StartIdx >= NWin) and (lRange.StartIdx < NWinEnd) then
       begin
         AReason := 'range_bad';
         Exit;
@@ -4830,27 +4828,27 @@ begin
     end;
     for i := 0 to FOwner.BlockRules.Count - 1 do
     begin
-      BlRule := FOwner.BlockRules[i];
-      if BlRule.BlockType = btLineBreak then Continue;
-      for j := 0 to BlRule.ConditionList.Count - 1 do
+      lBlockRule := FOwner.BlockRules[i];
+      if lBlockRule.BlockType = btLineBreak then Continue;
+      for j := 0 to lBlockRule.ConditionList.Count - 1 do
       begin
-        Cond := BlRule.ConditionList[j];
+        lCond := lBlockRule.ConditionList[j];
         bSomeOld := False;
         bAllOld := True;
         for k := NWin to NWinEnd - 1 do
-          if Cond.CheckToken(Buffer.FText, FTagList.InternalGet(k)) then
+          if lCond.CheckToken(Buffer.FText, FTagList.InternalGet(k)) then
             bSomeOld := True
           else
             bAllOld := False;
         bSomeNew := False;
         bAllNew := True;
         for k := NPreNew to NSufFrag - 1 do
-          if Cond.CheckToken(AFragment.Buffer.FText, FT.InternalGet(k)) then
+          if lCond.CheckToken(AFragment.Buffer.FText, lTokenList.InternalGet(k)) then
             bSomeNew := True
           else
             bAllNew := False;
         if (bSomeOld <> bSomeNew) or
-           ((Cond.CondType = tcSkip) and (bAllOld <> bAllNew)) then
+           ((lCond.CondType = tcSkip) and (bAllOld <> bAllNew)) then
            begin
              AReason := 'range_skip';
              Exit;
@@ -4865,63 +4863,63 @@ begin
   //it and the check of the fragment ranges below compares them
   for i := 0 to FRanges.Count - 1 do
   begin
-    R := TecTextRange(FRanges[i]);
-    if (R.EndIdx >= NWin) and (R.EndIdx < NWinEnd) then
+    lRange := TecTextRange(FRanges[i]);
+    if (lRange.EndIdx >= NWin) and (lRange.EndIdx < NWinEnd) then
     begin
       AReason := 'range_1';
       Exit;
     end;
-    if (R.IdentIdx >= NWin) and (R.IdentIdx < NWinEnd) then
+    if (lRange.IdentIdx >= NWin) and (lRange.IdentIdx < NWinEnd) then
     begin
       AReason := 'range_2';
       Exit;
     end;
-    if (R.FCondIndex >= NWin) and (R.FCondIndex < NWinEnd) then
+    if (lRange.FCondIndex >= NWin) and (lRange.FCondIndex < NWinEnd) then
     begin
       AReason := 'range_3';
       Exit;
     end;
-    if (R.FEndCondIndex >= NWin) and (R.FEndCondIndex < NWinEnd) then
+    if (lRange.FEndCondIndex >= NWin) and (lRange.FEndCondIndex < NWinEnd) then
     begin
       AReason := 'range_4';
       Exit;
     end;
   end;
 
-  //window tokens map to the fragment tokens with the same index, so
+  //window tokens lMap to the fragment tokens with the same index, so
   //ranges beginning on them keep valid token indexes. Only for an equal
   //token count: a changed count has no pairwise mapping, and no range
   //may have a landmark in the middle (checked above: no range begins on
   //an edited token, and the landmark checks rejected the other indexes)
   if not bCntChanged then
     for i := 0 to NWinEnd - NWin - 1 do
-      Map[NWin + i - NFirst] := NKeep + NPreNew + i;
+      lMap[NWin + i - NFirst] := NKeep + NPreNew + i;
 
   //all ranges must keep valid token indexes
   for i := 0 to FRanges.Count - 1 do
   begin
-    R := TecTextRange(FRanges[i]);
-    if not MapIdx(R.StartIdx, idx) then
+    lRange := TecTextRange(FRanges[i]);
+    if not MapIdx(lRange.StartIdx, idx) then
     begin
       AReason := 'map_index_start';
       Exit;
     end;
-    if not MapIdx(R.EndIdx, idx) then
+    if not MapIdx(lRange.EndIdx, idx) then
     begin
       AReason := 'map_index_end';
       Exit;
     end;
-    if not MapIdx(R.IdentIdx, idx) then
+    if not MapIdx(lRange.IdentIdx, idx) then
     begin
       AReason := 'map_index_ident';
       Exit;
     end;
-    if not MapIdx(R.FCondIndex, idx) then
+    if not MapIdx(lRange.FCondIndex, idx) then
     begin
       AReason := 'map_index_cond';
       Exit;
     end;
-    if not MapIdx(R.FEndCondIndex, idx) then
+    if not MapIdx(lRange.FEndCondIndex, idx) then
     begin
       AReason := 'map_index_cond_end';
       Exit;
@@ -4931,18 +4929,18 @@ begin
   //blocks beginning in the replaced part: the fragment must find the same ones
   //read the fragment data directly: no publish of the fragment, the same
   //copy CopyRangesFold does for a publish, into a local array
-  AFragment.CopyRangesFold(FR);
-  SetLength(FragUsed, Length(FR));
+  AFragment.CopyRangesFold(lRangeList);
+  SetLength(lFragUsed, Length(lRangeList));
   for i := 0 to FRanges.Count - 1 do
   begin
-    R := TecTextRange(FRanges[i]);
-    if (R.StartIdx < NKeep) or (R.StartIdx >= NLast) then Continue;
-    MapIdx(R.StartIdx, idx);
+    lRange := TecTextRange(FRanges[i]);
+    if (lRange.StartIdx < NKeep) or (lRange.StartIdx >= NLast) then Continue;
+    MapIdx(lRange.StartIdx, idx);
     bFound := False;
-    for j := 0 to High(FR) do
-      if (not FragUsed[j]) and (FR[j].Rule = R.Rule) and (FR[j].StartIdx = idx - NKeep) then
+    for j := 0 to High(lRangeList) do
+      if (not lFragUsed[j]) and (lRangeList[j].Rule = lRange.Rule) and (lRangeList[j].StartIdx = idx - NKeep) then
       begin
-        FragUsed[j] := True;
+        lFragUsed[j] := True;
         bFound := True;
         Break;
       end;
@@ -4956,8 +4954,8 @@ begin
       //at that token or right of it, so the edit cannot change the
       //detection. An edit on/right of the start token still goes the
       //old way (mostly already rejected by the range-end checks above)
-      if (R.FCondIndex - R.Rule.CheckOffset < NLast) or
-         (NWinEnd > R.StartIdx) then
+      if (lRange.FCondIndex - lRange.Rule.CheckOffset < NLast) or
+         (NWinEnd > lRange.StartIdx) then
       begin
         AReason := 'range_not_found';
         Exit;
@@ -4966,8 +4964,8 @@ begin
     end;
   end;
 
-  for j := 0 to High(FragUsed) do
-    if not FragUsed[j] then
+  for j := 0 to High(lFragUsed) do
+    if not lFragUsed[j] then
     begin
       AReason := 'frag_used';
       Exit;
@@ -5000,14 +4998,14 @@ begin
     if ALine + 1 < Buffer.Count then
     begin
       if (NPreNew = 0) and
-         (FT.InternalGet(0)^.Rule <> FTagList.InternalGet(NKeep)^.Rule) then
+         (lTokenList.InternalGet(0)^.Rule <> FTagList.InternalGet(NKeep)^.Rule) then
       begin
         AReason := 'frag_rule';
         Exit;
       end;
-      SetLength(SaveTok, NFragsCnt);
+      SetLength(lSavedTokens, NFragsCnt);
       for i := 0 to NFragsCnt - 1 do
-        SaveTok[i] := FT.InternalGet(i)^;
+        lSavedTokens[i] := lTokenList.InternalGet(i)^;
       if bPrependBreak then
         NLineY := 1
       else
@@ -5025,22 +5023,22 @@ begin
           Exit;
         end;
       k := 0;
-      for i := 0 to FT.Count - 1 do
+      for i := 0 to lTokenList.Count - 1 do
       begin
-        Tok := FT.InternalGet(i)^;
-        if Tok.Range.PointStart.Y > NLineY then Break;
-        if Tok.Range.PointStart.Y < NLineY then Continue;
+        lToken := lTokenList.InternalGet(i)^;
+        if lToken.Range.PointStart.Y > NLineY then Break;
+        if lToken.Range.PointStart.Y < NLineY then Continue;
         //a token of the line ending on a later line: the construct
         //crossed the line end
-        if (k >= NFragsCnt) or (Tok.Range.PointEnd.Y > NLineY) then
+        if (k >= NFragsCnt) or (lToken.Range.PointEnd.Y > NLineY) then
         begin
           AReason := 'frag_later_line';
           Exit;
         end;
-        if (Tok.Range.StartPos <> SaveTok[k].Range.StartPos) or
-           (Tok.Range.EndPos <> SaveTok[k].Range.EndPos) or
-           (Tok.Rule <> SaveTok[k].Rule) or
-           (Tok.TokenType <> SaveTok[k].TokenType) then
+        if (lToken.Range.StartPos <> lSavedTokens[k].Range.StartPos) or
+           (lToken.Range.EndPos <> lSavedTokens[k].Range.EndPos) or
+           (lToken.Rule <> lSavedTokens[k].Rule) or
+           (lToken.TokenType <> lSavedTokens[k].TokenType) then
          begin
            AReason := 'frag_tok_type';
            Exit;
@@ -5108,39 +5106,39 @@ begin
     end;
 
   //the window: the fragment tokens with adjusted positions
-  SetLength(FragToks, NFragsCnt);
+  SetLength(lFragTokens, NFragsCnt);
   for i := 0 to NFragsCnt - 1 do
   begin
-    Tok := FT.InternalGet(i)^;
-    Tok.Range.StartPos := Tok.Range.StartPos + NFragStart;
-    Tok.Range.EndPos := Tok.Range.EndPos + NFragStart;
+    lToken := lTokenList.InternalGet(i)^;
+    lToken.Range.StartPos := lToken.Range.StartPos + NFragStart;
+    lToken.Range.EndPos := lToken.Range.EndPos + NFragStart;
     if bPrependBreak then
     begin
       //the edited line is line 1 of the fragment: the token columns
       //are the columns of the new line text as they are
-      Tok.Range.PointStart := Point(Tok.Range.PointStart.X, ALine);
-      Tok.Range.PointEnd := Point(Tok.Range.PointEnd.X, ALine);
+      lToken.Range.PointStart := Point(lToken.Range.PointStart.X, ALine);
+      lToken.Range.PointEnd := Point(lToken.Range.PointEnd.X, ALine);
     end
     else
     begin
-      Tok.Range.PointStart := Point(Tok.Range.PointStart.X + NFragStart - NStart, ALine);
-      Tok.Range.PointEnd := Point(Tok.Range.PointEnd.X + NFragStart - NStart, ALine);
+      lToken.Range.PointStart := Point(lToken.Range.PointStart.X + NFragStart - NStart, ALine);
+      lToken.Range.PointEnd := Point(lToken.Range.PointEnd.X + NFragStart - NStart, ALine);
     end;
-    FragToks[i] := Tok;
+    lFragTokens[i] := lToken;
   end;
 
   NWinCnt := NLast - NKeep;
   for i := 0 to Min(NFragsCnt, NWinCnt) - 1 do
   begin
-    FTagList.InternalGet(NKeep + i)^ := FragToks[i];
-    PublicData.Tokens.InternalGet(NKeep + i)^ := FragToks[i];
+    FTagList.InternalGet(NKeep + i)^ := lFragTokens[i];
+    PublicData.Tokens.InternalGet(NKeep + i)^ := lFragTokens[i];
   end;
   if NFragsCnt > NWinCnt then
     //the line got more tokens: insert only the new ones
     for i := NWinCnt to NFragsCnt - 1 do
     begin
-      FTagList.Insert(NKeep + i, FragToks[i]);
-      PublicData.Tokens.Insert(NKeep + i, FragToks[i]);
+      FTagList.Insert(NKeep + i, lFragTokens[i]);
+      PublicData.Tokens.Insert(NKeep + i, lFragTokens[i]);
     end
   else
   if NFragsCnt < NWinCnt then
@@ -5150,78 +5148,78 @@ begin
     PublicData.Tokens.DeleteRange(NKeep + NFragsCnt, NKeep + NWinCnt - 1);
   end;
 
-  //sub-lexer blocks after the edited line: shift their positions like
+  //lSubRange-lexer blocks after the edited line: shift their positions like
   //the tail tokens; blocks touching the line were rejected above, so
   //only the position shift is needed. The block detection depends only
   //on the tokens after the line, which are not changed by the splice
   for i := 0 to FSubLexerBlocks.Count - 1 do
   begin
-    Sub := FSubLexerBlocks.InternalGet(i);
-    if Sub^.Range.StartPos >= NStart + NLenOld then
+    lSubRange := FSubLexerBlocks.InternalGet(i);
+    if lSubRange^.Range.StartPos >= NStart + NLenOld then
     begin
-      Inc(Sub^.Range.StartPos, NDlt);
-      if Sub^.Range.EndPos >= 0 then
-        Inc(Sub^.Range.EndPos, NDlt);
-      if Sub^.CondStartPos >= 0 then
-        Inc(Sub^.CondStartPos, NDlt);
-      if Sub^.CondEndPos >= 0 then
-        Inc(Sub^.CondEndPos, NDlt);
+      Inc(lSubRange^.Range.StartPos, NDlt);
+      if lSubRange^.Range.EndPos >= 0 then
+        Inc(lSubRange^.Range.EndPos, NDlt);
+      if lSubRange^.CondStartPos >= 0 then
+        Inc(lSubRange^.CondStartPos, NDlt);
+      if lSubRange^.CondEndPos >= 0 then
+        Inc(lSubRange^.CondEndPos, NDlt);
       //PointStart/PointEnd: lines after the edited line don't move
     end;
   end;
-  //published sub-lexer blocks: re-copy of the shifted set (cheap: the
+  //published lSubRange-lexer blocks: re-copy of the shifted set (cheap: the
   //count is small, and it is empty for most lexers)
   PublicData.SublexRanges.Assign(FSubLexerBlocks);
 
   for i := 0 to FRanges.Count - 1 do
   begin
-    R := TecTextRange(FRanges[i]);
-    MapIdx(R.StartIdx, idx);
-    R.StartIdx := idx;
-    MapIdx(R.EndIdx, idx);
-    R.EndIdx := idx;
-    MapIdx(R.IdentIdx, idx);
-    R.IdentIdx := idx;
-    MapIdx(R.FCondIndex, idx);
-    R.FCondIndex := idx;
-    MapIdx(R.FEndCondIndex, idx);
-    R.FEndCondIndex := idx;
-    if R.StartIdx >= NKeep then
-      R.StartPos := FTagList.InternalGet(R.StartIdx)^.Range.StartPos;
+    lRange := TecTextRange(FRanges[i]);
+    MapIdx(lRange.StartIdx, idx);
+    lRange.StartIdx := idx;
+    MapIdx(lRange.EndIdx, idx);
+    lRange.EndIdx := idx;
+    MapIdx(lRange.IdentIdx, idx);
+    lRange.IdentIdx := idx;
+    MapIdx(lRange.FCondIndex, idx);
+    lRange.FCondIndex := idx;
+    MapIdx(lRange.FEndCondIndex, idx);
+    lRange.FEndCondIndex := idx;
+    if lRange.StartIdx >= NKeep then
+      lRange.StartPos := FTagList.InternalGet(lRange.StartIdx)^.Range.StartPos;
   end;
   //published fold ranges: re-copy from the remapped ranges (cheap: the
   //count is some hundreds at most, unlike all tokens)
   CopyRangesFold(PublicData.FoldRanges);
 
-  //lexer states: before the replaced part and after the line are kept,
+  //lexer lStateChanges: before the replaced part and after the line are kept,
   //inside it they are taken from the fragment
-  SetLength(States, FStateChanges.Count);
-  for i := 0 to High(States) do
-    States[i] := FStateChanges[i];
+  SetLength(lStateChanges, FStateChanges.Count);
+  for i := 0 to High(lStateChanges) do
+    lStateChanges[i] := FStateChanges[i];
   FStateChanges.Clear;
-  for i := 0 to High(States) do
-    if States[i].TokenCount < NKeep then
-      FStateChanges.Add(States[i]);
+  for i := 0 to High(lStateChanges) do
+    if lStateChanges[i].TokenCount < NKeep then
+      FStateChanges.Add(lStateChanges[i]);
   for i := 0 to AFragment.FStateChanges.Count - 1 do
   begin
-    Sc := AFragment.FStateChanges[i];
-    Inc(Sc.TokenCount, NKeep);
-    FStateChanges.Add(Sc);
+    lStateChange := AFragment.FStateChanges[i];
+    Inc(lStateChange.TokenCount, NKeep);
+    FStateChanges.Add(lStateChange);
   end;
-  for i := 0 to High(States) do
-    if States[i].TokenCount >= NLast then
+  for i := 0 to High(lStateChanges) do
+    if lStateChanges[i].TokenCount >= NLast then
     begin
-      Sc := States[i];
-      Inc(Sc.TokenCount, NDcnt);
-      FStateChanges.Add(Sc);
+      lStateChange := lStateChanges[i];
+      Inc(lStateChange.TokenCount, NDcnt);
+      FStateChanges.Add(lStateChange);
     end;
 
   if NFragsCnt > 0 then
   begin
     TokenIndexer[ALine] := NKeep;
-    Tok := FTagList.InternalGet(NKeep)^;
-    if Assigned(Tok.Style) then
-      KindIndexer[ALine] := Tok.Style.TokenKind
+    lToken := FTagList.InternalGet(NKeep)^;
+    if Assigned(lToken.Style) then
+      KindIndexer[ALine] := lToken.Style.TokenKind
     else
       KindIndexer[ALine] := etkOther;
   end
@@ -5277,23 +5275,23 @@ begin
     SNewFull := '';
     for i := 0 to FRanges.Count - 1 do
     begin
-      R := TecTextRange(FRanges[i]);
-      if not (R.Rule is TecTagBlockCondition) then Continue;
-      BlRule := TecTagBlockCondition(R.Rule);
-      if BlRule.BlockType <> btRangeStart then Continue;
+      lRange := TecTextRange(FRanges[i]);
+      if not (lRange.Rule is TecTagBlockCondition) then Continue;
+      lBlockRule := TecTagBlockCondition(lRange.Rule);
+      if lBlockRule.BlockType <> btRangeStart then Continue;
       //FCondIndex is remapped already: the chain end must be below the
       //edited line (the new tail begins at NLast + NDcnt)
-      if R.FCondIndex < NLast + NDcnt then Continue;
+      if lRange.FCondIndex < NLast + NDcnt then Continue;
       if SNewFull = '' then
         SNewFull := Copy(Buffer.FText, 1, NStart) + ANewLineText +
           Copy(Buffer.FText, NStart + NLenOld + 1, MaxInt);
-      if not BlRule.Check(SNewFull, Self, R.FCondIndex + 1, RefIdx) then
+      if not lBlockRule.Check(SNewFull, Self, lRange.FCondIndex + 1, NRefIdx) then
       begin
         AReason := 'count_change_cond_idx';
         Exit;
       end;
-      if BlRule.FRefToCondEnd or BlRule.NoEndRule then
-        if RefIdx - BlRule.BlockOffset <> R.StartIdx then
+      if lBlockRule.FRefToCondEnd or lBlockRule.NoEndRule then
+        if NRefIdx - lBlockRule.BlockOffset <> lRange.StartIdx then
         begin
           AReason := 'count_change_start_idx';
           Exit;
