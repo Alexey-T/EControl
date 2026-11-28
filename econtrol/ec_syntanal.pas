@@ -1490,8 +1490,8 @@ function TecSingleTagCondition.CheckToken(ABuffer: TATStringBuffer;
 var
   ReObj: TecRegExpr;
   SToken: ecString;
-  i, N: integer;
-  St, Len: integer;
+  N, NBufferLen: integer;
+  St, Len, i: integer;
 begin
   Result := False;
   if FTokenTypes <> 0 then
@@ -1532,20 +1532,22 @@ begin
      begin
        // Search the sorted TStringList directly by the token's PWideChar
        // buffer: no SToken allocation, no UTF8Encode conversion
-       // (P2b: plain TStringList again, items are ASCII in practice;
-       // StringList_FindUnicodeBuffer is in ec_Lists)
        St := AToken.Range.StartPos + 1;
        Len := AToken.Range.EndPos - AToken.Range.StartPos;
+
        // trim leading spaces, like GetStr(Source, True) did
-       while (Len > 0) and (St > 0) and (St <= Length(ABuffer.FText)) and IsSpaceChar(ABuffer.FText[St]) do
+       NBufferLen := Length(ABuffer.FText);
+       while (Len > 0) and (St > 0) and (St <= NBufferLen) and IsSpaceChar(ABuffer.FText[St]) do
        begin
          Inc(St);
          Dec(Len);
        end;
+
        if Len > 0 then
          Result := StringList_FindUnicodeBuffer(TStringList(FTagList), @ABuffer.FText[St], Len, N)
        else
          Result := False;
+
        if FCondType = tcNotEqual then
          Result := not Result;
      end;
