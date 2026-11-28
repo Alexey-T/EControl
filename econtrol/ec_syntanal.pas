@@ -4310,7 +4310,7 @@ var
   //below them, as close to the main body as the compiler allows)
   lMap: array of integer;
   lRelaxWordConds: array of TecSingleTagCondition;
-  NFirst, NLast, NDcnt: integer;
+  NTokIndexFirst, NTokIndexLast, NTokIndexDelta: integer;
 
   //fragment token A vs old token B, AOffset = position of the fragment
   //begin in coordinates of the old text
@@ -4328,12 +4328,12 @@ var
     Result := True;
     ANew := AOld;
     if AOld < 0 then Exit;
-    if AOld >= NLast then
-      ANew := AOld + NDcnt
+    if AOld >= NTokIndexLast then
+      ANew := AOld + NTokIndexDelta
     else
-    if AOld >= NFirst then
+    if AOld >= NTokIndexFirst then
     begin
-      ANew := lMap[AOld - NFirst];
+      ANew := lMap[AOld - NTokIndexFirst];
       Result := ANew >= 0;
     end;
   end;
@@ -4484,18 +4484,18 @@ begin
 
   //tokens of the line; multi-line tokens are not supported
   NCount := FTagList.Count;
-  NFirst := TokenIndexer[ALine];
-  if NFirst >= 0 then
+  NTokIndexFirst := TokenIndexer[ALine];
+  if NTokIndexFirst >= 0 then
   begin
-    if (NFirst >= NCount) or (FTagList.InternalGet(NFirst)^.Range.PointStart.Y <> ALine) then
+    if (NTokIndexFirst >= NCount) or (FTagList.InternalGet(NTokIndexFirst)^.Range.PointStart.Y <> ALine) then
     begin
       AReason := 'mul_line_token_1';
       Exit;
     end;
-    NLast := NFirst;
-    while (NLast < NCount) and (FTagList.InternalGet(NLast)^.Range.PointStart.Y <= ALine) do
-      Inc(NLast);
-    if FTagList.InternalGet(NLast - 1)^.Range.PointEnd.Y <> ALine then
+    NTokIndexLast := NTokIndexFirst;
+    while (NTokIndexLast < NCount) and (FTagList.InternalGet(NTokIndexLast)^.Range.PointStart.Y <= ALine) do
+      Inc(NTokIndexLast);
+    if FTagList.InternalGet(NTokIndexLast - 1)^.Range.PointEnd.Y <> ALine then
     begin
       AReason := 'mul_line_token_2';
       Exit;
@@ -4504,14 +4504,14 @@ begin
   else
   begin
     //line without tokens
-    NFirst := NCount;
+    NTokIndexFirst := NCount;
     for i := ALine + 1 to High(TokenIndexer) do
       if TokenIndexer[i] >= 0 then
       begin
-        NFirst := TokenIndexer[i];
+        NTokIndexFirst := TokenIndexer[i];
         Break;
       end;
-    NLast := NFirst;
+    NTokIndexLast := NTokIndexFirst;
   end;
 
   //common prefix/suffix of the old and new line text -> edited range
@@ -4524,15 +4524,15 @@ begin
     Inc(NCs);
 
   //first token touching the edited range
-  NKeep := NFirst;
-  while (NKeep < NLast) and (FTagList.InternalGet(NKeep)^.Range.EndPos <= NStart + NCp) do
+  NKeep := NTokIndexFirst;
+  while (NKeep < NTokIndexLast) and (FTagList.InternalGet(NKeep)^.Range.EndPos <= NStart + NCp) do
     Inc(NKeep);
   NFragStart := NStart;
-  if (NKeep < NLast) and
+  if (NKeep < NTokIndexLast) and
     (FTagList.InternalGet(NKeep)^.Range.StartPos - NStart > EControlOptions.FastParseMaxLenBeforeToken) then
     NFragStart := FTagList.InternalGet(NKeep)^.Range.StartPos
   else
-    NKeep := NFirst;
+    NKeep := NTokIndexFirst;
 
   //SPartial: tail of the new line text + line-break. When the fragment
   //begins at the line begin, the break of the previous line is prepended:
@@ -4613,12 +4613,12 @@ begin
   //fragment's final state must equal the state which the old parse
   //tokenized the tail with (the exact check; the old conservative
   //version rejected any non-zero final state)
-  if ParserStateAtPos(NFirst) <> 0 then
+  if ParserStateAtPos(NTokIndexFirst) <> 0 then
   begin
     AReason := 'state_bad_first';
     Exit;
   end;
-  if AFragment.FCurState <> ParserStateAtPos(NLast) then
+  if AFragment.FCurState <> ParserStateAtPos(NTokIndexLast) then
   begin
     AReason := 'state_bad_last';
     Exit;
@@ -4643,7 +4643,7 @@ begin
   //goes the old way. Both the tokens of the old line and the tokens of
   //the fragment are checked: an edit can break such a construct too,
   //e.g. deleting the "*/" of a comment lets it run to the next lines
-  for i := NFirst to NLast - 1 do
+  for i := NTokIndexFirst to NTokIndexLast - 1 do
     if FTagList.InternalGet(i)^.Rule is TecSubAnalyzerRule then
     begin
       AReason := 'sublexers_rule_old';
@@ -4675,7 +4675,7 @@ begin
   //line), so its first token may change only from the edit itself,
   //e.g. an edited keyword token loses its tag rule and becomes a
   //plain id ("return" of C++)
-  if (NLast > NFirst) <> (NFragsCnt > 0) then
+  if (NTokIndexLast > NTokIndexFirst) <> (NFragsCnt > 0) then
   begin
     AReason := 'having_tokens_dif';
     Exit;
@@ -4732,7 +4732,7 @@ begin
   //changed), so the text boundary is not used
   NWin := NKeep;
   NPreNew := 0;
-  while (NWin < NLast) and (NPreNew < NFragsCnt) and
+  while (NWin < NTokIndexLast) and (NPreNew < NFragsCnt) and
     SameTok(lTokenList.InternalGet(NPreNew)^, NFragStart, FTagList.InternalGet(NWin)^) do
   begin
     Inc(NWin);
@@ -4740,12 +4740,12 @@ begin
   end;
 
   NDlt := NLenNew - NLenOld;
-  NDcnt := NFragsCnt - (NLast - NKeep);
-  SetLength(lMap, NLast - NFirst);
+  NTokIndexDelta := NFragsCnt - (NTokIndexLast - NKeep);
+  SetLength(lMap, NTokIndexLast - NTokIndexFirst);
   for i := 0 to High(lMap) do
     lMap[i] := -1;
   for i := NKeep to NWin - 1 do
-    lMap[i - NFirst] := i;
+    lMap[i - NTokIndexFirst] := i;
 
   //tokens after the edited range: the fragment must reproduce them too,
   //then ranges pointing to them keep valid token indexes. The suffix
@@ -4754,7 +4754,7 @@ begin
   //an inserted letter merges into a keyword token: the whole text of
   //"const" is inside the common suffix of "consta", but the token
   //changed), so the text boundary is not used
-  NWinEnd := NLast;
+  NWinEnd := NTokIndexLast;
   NSufFrag := NFragsCnt;
   while (NWinEnd > NWin) and (NSufFrag > NPreNew) and
     SameTok(lTokenList.InternalGet(NSufFrag - 1)^, NFragStart - NDlt,
@@ -4763,9 +4763,9 @@ begin
     Dec(NWinEnd);
     Dec(NSufFrag);
   end;
-  NSufOld := NLast - NWinEnd;
+  NSufOld := NTokIndexLast - NWinEnd;
   for i := 0 to NSufOld - 1 do
-    lMap[NWinEnd + i - NFirst] := NKeep + NSufFrag + i;
+    lMap[NWinEnd + i - NTokIndexFirst] := NKeep + NSufFrag + i;
 
   //the edited region must keep matching for block rules: their rules match
   //over token sequences, a rule can fire at a token of another line with
@@ -4893,7 +4893,7 @@ begin
   //an edited token, and the landmark checks rejected the other indexes)
   if not bCntChanged then
     for i := 0 to NWinEnd - NWin - 1 do
-      lMap[NWin + i - NFirst] := NKeep + NPreNew + i;
+      lMap[NWin + i - NTokIndexFirst] := NKeep + NPreNew + i;
 
   //all ranges must keep valid token indexes
   for i := 0 to FRanges.Count - 1 do
@@ -4934,7 +4934,7 @@ begin
   for i := 0 to FRanges.Count - 1 do
   begin
     lRange := TecTextRange(FRanges[i]);
-    if (lRange.StartIdx < NKeep) or (lRange.StartIdx >= NLast) then Continue;
+    if (lRange.StartIdx < NKeep) or (lRange.StartIdx >= NTokIndexLast) then Continue;
     MapIdx(lRange.StartIdx, idx);
     bFound := False;
     for j := 0 to High(lRangeList) do
@@ -4954,7 +4954,7 @@ begin
       //at that token or right of it, so the edit cannot change the
       //detection. An edit on/right of the start token still goes the
       //old way (mostly already rejected by the range-end checks above)
-      if (lRange.FCondIndex - lRange.Rule.CheckOffset < NLast) or
+      if (lRange.FCondIndex - lRange.Rule.CheckOffset < NTokIndexLast) or
          (NWinEnd > lRange.StartIdx) then
       begin
         AReason := 'range_not_found';
@@ -5076,7 +5076,7 @@ begin
   //The list structure is not rebuilt - the old way (ClearFromIndex + Add
   //of the fragment tokens + re-Add of all tail items) moved the whole
   //tail of a big file on every edit. Instead:
-  //- the window [NKeep..NLast) is overwritten in place: fragment token
+  //- the window [NKeep..NTokIndexLast) is overwritten in place: fragment token
   //  i goes into slot NKeep+i;
   //- Insert/Delete is done only for the difference of the token count.
   //  The equal-count case (the typical one: a letter typed inside a
@@ -5097,7 +5097,7 @@ begin
   //the tail first: the loop runs by the old indexes, the Insert/Delete
   //of the window below shifts them
   if NDlt <> 0 then
-    for i := NLast to NCount - 1 do
+    for i := NTokIndexLast to NCount - 1 do
     begin
       Inc(FTagList.InternalGet(i)^.Range.StartPos, NDlt);
       Inc(FTagList.InternalGet(i)^.Range.EndPos, NDlt);
@@ -5127,7 +5127,7 @@ begin
     lFragTokens[i] := lToken;
   end;
 
-  NWinCnt := NLast - NKeep;
+  NWinCnt := NTokIndexLast - NKeep;
   for i := 0 to Min(NFragsCnt, NWinCnt) - 1 do
   begin
     FTagList.InternalGet(NKeep + i)^ := lFragTokens[i];
@@ -5207,10 +5207,10 @@ begin
     FStateChanges.Add(lStateChange);
   end;
   for i := 0 to High(lStateChanges) do
-    if lStateChanges[i].TokenCount >= NLast then
+    if lStateChanges[i].TokenCount >= NTokIndexLast then
     begin
       lStateChange := lStateChanges[i];
-      Inc(lStateChange.TokenCount, NDcnt);
+      Inc(lStateChange.TokenCount, NTokIndexDelta);
       FStateChanges.Add(lStateChange);
     end;
 
@@ -5229,8 +5229,8 @@ begin
     KindIndexer[ALine] := etkOther;
   end;
   for i := ALine + 1 to High(TokenIndexer) do
-    if TokenIndexer[i] >= NLast then
-      Inc(TokenIndexer[i], NDcnt);
+    if TokenIndexer[i] >= NTokIndexLast then
+      Inc(TokenIndexer[i], NTokIndexDelta);
 
   FLastAnalPos := 0;
   FStartSepRangeAnal := NKeep;
@@ -5280,8 +5280,8 @@ begin
       lBlockRule := TecTagBlockCondition(lRange.Rule);
       if lBlockRule.BlockType <> btRangeStart then Continue;
       //FCondIndex is remapped already: the chain end must be below the
-      //edited line (the new tail begins at NLast + NDcnt)
-      if lRange.FCondIndex < NLast + NDcnt then Continue;
+      //edited line (the new tail begins at NTokIndexLast + NTokIndexDelta)
+      if lRange.FCondIndex < NTokIndexLast + NTokIndexDelta then Continue;
       if SNewFull = '' then
         SNewFull := Copy(Buffer.FText, 1, NStart) + ANewLineText +
           Copy(Buffer.FText, NStart + NLenOld + 1, MaxInt);
