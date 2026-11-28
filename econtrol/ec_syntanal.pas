@@ -4599,7 +4599,7 @@ begin
       end;
   end;
 
-  //lSubRange-lexer blocks and lexer lStateChanges need the context of previous lines
+  //Sub-lexer blocks and lexer lStateChanges need the context of previous lines
   if AFragment.PublicData.SublexRanges.Count > 0 then
   begin
     AReason := 'sublexers_exist';
@@ -5149,7 +5149,7 @@ begin
     PublicData.Tokens.DeleteRange(NTokIndexKeep + NFragsCnt, NTokIndexKeep + NWinCnt - 1);
   end;
 
-  //lSubRange-lexer blocks after the edited line: shift their positions like
+  //Sub-lexer blocks after the edited line: shift their positions like
   //the tail tokens; blocks touching the line were rejected above, so
   //only the position shift is needed. The block detection depends only
   //on the tokens after the line, which are not changed by the splice
@@ -5168,7 +5168,7 @@ begin
       //PointStart/PointEnd: lines after the edited line don't move
     end;
   end;
-  //published lSubRange-lexer blocks: re-copy of the shifted set (cheap: the
+  //published sub-lexer blocks: re-copy of the shifted set (cheap: the
   //count is small, and it is empty for most lexers)
   PublicData.SublexRanges.Assign(FSubLexerBlocks);
 
