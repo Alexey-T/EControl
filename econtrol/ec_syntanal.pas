@@ -617,7 +617,6 @@ type
 
   protected
     function GetTokenCount: integer; override;
-    function GetTokenStr(Index: integer): ecString; override;
     function GetTokenStrEx(Index: integer; ATags: TecTokenList): ecString;
     function GetTokenType(Index: integer): integer; override;
     function CloseAtEnd(StartTagIdx: integer): Boolean; virtual; abstract;
@@ -2631,11 +2630,6 @@ begin
   end
   else
     Result := '';
-end;
-
-function TecParserResults.GetTokenStr(Index: integer): ecString;
-begin
-  Result := GetTokenStrEx(Index, FTagList);
 end;
 
 function TecParserResults.TokenIndent(Token: PecSyntToken): integer; //Alexey
