@@ -4387,12 +4387,12 @@ var
   lBlockRule: TecTagBlockCondition;
   lCond: TecSingleTagCondition;
   lSavedTokens: array of TecSyntToken;
-  SOld, SPartial, SNewFull: UnicodeString;
-  NStart, NLenOld, NLenNew, NCp, NCs, NDlt: integer;
-  NCount, NKeep, NWin, NWinEnd: integer;
+  SOldBufferLine, SPartial, SNewFull: UnicodeString;
+  NStartBufOffset, NLenOld, NLenNew, NCommonPrefix, NCommonLen, NLenDelta: integer;
+  NTokCount, NTokIndexKeep, NTokIndexBeforeEdited, NTokIndexAfterEdited: integer;
   NFragStart, NFragsCnt, NPreNew, NSufFrag, NSufOld: integer;
   NWinCnt, NRefIdx, NLineY, NLineY2: integer;
-  NIndexOld, NIndexNew: integer;
+  NIndentOld, NIndentNew: integer;
   bFound, bCntChanged: boolean;
   bSomeOld, bSomeNew, bAllOld, bAllNew: boolean;
   bIndentedFolding, bBlankOld, bBlankNew: boolean;
@@ -4443,13 +4443,14 @@ begin
     Exit;
   end;
 
-  NStart := Buffer.OffsetOfLineIndex(ALine);
+  NStartBufOffset := Buffer.OffsetOfLineIndex(ALine);
   NLenOld := Buffer.LineLength(ALine);
   NLenNew := Length(ANewLineText);
-  SOld := Buffer.SubString(NStart + 1, NLenOld);
-  if SOld = ANewLineText then Exit(True);
+  SOldBufferLine := Buffer.SubString(NStartBufOffset + 1, NLenOld);
+  if SOldBufferLine = ANewLineText then Exit(True);
+
   //line continuation char at the end: tokens of the next line can depend on it
-  if (SOld<>'') and (SOld[Length(SOld)]='\') then
+  if (SOldBufferLine<>'') and (SOldBufferLine[Length(SOldBufferLine)]='\') then
   begin
     AReason := 'backslash_old';
     Exit;
@@ -4472,10 +4473,10 @@ begin
   bIndentedFolding := FOwner.IndentBasedFolding;
   if bIndentedFolding then
   begin
-    NIndexOld := LineIndent(SOld, bBlankOld);
-    NIndexNew := LineIndent(ANewLineText, bBlankNew);
+    NIndentOld := LineIndent(SOldBufferLine, bBlankOld);
+    NIndentNew := LineIndent(ANewLineText, bBlankNew);
     if (bBlankOld <> bBlankNew) or
-      (not bBlankOld and (NIndexOld <> NIndexNew)) then
+      (not bBlankOld and (NIndentOld <> NIndentNew)) then
     begin
       AReason:= 'indent_change';
       Exit;
@@ -4483,17 +4484,17 @@ begin
   end;
 
   //tokens of the line; multi-line tokens are not supported
-  NCount := FTagList.Count;
+  NTokCount := FTagList.Count;
   NTokIndexFirst := TokenIndexer[ALine];
   if NTokIndexFirst >= 0 then
   begin
-    if (NTokIndexFirst >= NCount) or (FTagList.InternalGet(NTokIndexFirst)^.Range.PointStart.Y <> ALine) then
+    if (NTokIndexFirst >= NTokCount) or (FTagList.InternalGet(NTokIndexFirst)^.Range.PointStart.Y <> ALine) then
     begin
       AReason := 'mul_line_token_1';
       Exit;
     end;
     NTokIndexLast := NTokIndexFirst;
-    while (NTokIndexLast < NCount) and (FTagList.InternalGet(NTokIndexLast)^.Range.PointStart.Y <= ALine) do
+    while (NTokIndexLast < NTokCount) and (FTagList.InternalGet(NTokIndexLast)^.Range.PointStart.Y <= ALine) do
       Inc(NTokIndexLast);
     if FTagList.InternalGet(NTokIndexLast - 1)^.Range.PointEnd.Y <> ALine then
     begin
@@ -4504,7 +4505,7 @@ begin
   else
   begin
     //line without tokens
-    NTokIndexFirst := NCount;
+    NTokIndexFirst := NTokCount;
     for i := ALine + 1 to High(TokenIndexer) do
       if TokenIndexer[i] >= 0 then
       begin
@@ -4515,24 +4516,24 @@ begin
   end;
 
   //common prefix/suffix of the old and new line text -> edited range
-  NCp := 0;
-  while (NCp < NLenOld) and (NCp < NLenNew) and (SOld[NCp + 1] = ANewLineText[NCp + 1]) do
-    Inc(NCp);
-  NCs := 0;
-  while (NCs < NLenOld - NCp) and (NCs < NLenNew - NCp) and
-    (SOld[NLenOld - NCs] = ANewLineText[NLenNew - NCs]) do
-    Inc(NCs);
+  NCommonPrefix := 0;
+  while (NCommonPrefix < NLenOld) and (NCommonPrefix < NLenNew) and (SOldBufferLine[NCommonPrefix + 1] = ANewLineText[NCommonPrefix + 1]) do
+    Inc(NCommonPrefix);
+  NCommonLen := 0;
+  while (NCommonLen < NLenOld - NCommonPrefix) and (NCommonLen < NLenNew - NCommonPrefix) and
+    (SOldBufferLine[NLenOld - NCommonLen] = ANewLineText[NLenNew - NCommonLen]) do
+    Inc(NCommonLen);
 
   //first token touching the edited range
-  NKeep := NTokIndexFirst;
-  while (NKeep < NTokIndexLast) and (FTagList.InternalGet(NKeep)^.Range.EndPos <= NStart + NCp) do
-    Inc(NKeep);
-  NFragStart := NStart;
-  if (NKeep < NTokIndexLast) and
-    (FTagList.InternalGet(NKeep)^.Range.StartPos - NStart > EControlOptions.FastParseMaxLenBeforeToken) then
-    NFragStart := FTagList.InternalGet(NKeep)^.Range.StartPos
+  NTokIndexKeep := NTokIndexFirst;
+  while (NTokIndexKeep < NTokIndexLast) and (FTagList.InternalGet(NTokIndexKeep)^.Range.EndPos <= NStartBufOffset + NCommonPrefix) do
+    Inc(NTokIndexKeep);
+  NFragStart := NStartBufOffset;
+  if (NTokIndexKeep < NTokIndexLast) and
+    (FTagList.InternalGet(NTokIndexKeep)^.Range.StartPos - NStartBufOffset > EControlOptions.FastParseMaxLenBeforeToken) then
+    NFragStart := FTagList.InternalGet(NTokIndexKeep)^.Range.StartPos
   else
-    NKeep := NTokIndexFirst;
+    NTokIndexKeep := NTokIndexFirst;
 
   //SPartial: tail of the new line text + line-break. When the fragment
   //begins at the line begin, the break of the previous line is prepended:
@@ -4545,14 +4546,14 @@ begin
   //full text either) and not for fragments beginning mid-line (there the
   //preceding char is not a break). NFragStart is one less, so SameTok's
   //position offsets are correct
-  bPrependBreak := (NFragStart = NStart) and (ALine > 0);
+  bPrependBreak := (NFragStart = NStartBufOffset) and (ALine > 0);
   if bPrependBreak then
   begin
     Dec(NFragStart);
     SPartial := #10 + ANewLineText + #10;
   end
   else
-    SPartial := Copy(ANewLineText, NFragStart - NStart + 1, NLenNew - (NFragStart - NStart)) + #10;
+    SPartial := Copy(ANewLineText, NFragStart - NStartBufOffset + 1, NLenNew - (NFragStart - NStartBufOffset)) + #10;
   if not AFragment.ParseFragment(SPartial) then
   begin
     AReason := 'parse_error';
@@ -4627,8 +4628,8 @@ begin
   for i := 0 to FSubLexerBlocks.Count - 1 do
   begin
     lSubRange := FSubLexerBlocks.InternalGet(i);
-    if lSubRange^.Range.StartPos >= NStart + NLenOld then Break;
-    if (lSubRange^.Range.EndPos < 0) or (lSubRange^.Range.EndPos >= NStart) then
+    if lSubRange^.Range.StartPos >= NStartBufOffset + NLenOld then Break;
+    if (lSubRange^.Range.EndPos < 0) or (lSubRange^.Range.EndPos >= NStartBufOffset) then
     begin
       AReason := 'sublexers_range';
       Exit;
@@ -4697,8 +4698,8 @@ begin
     //full text - e.g. a typed '/' opens a Ruby regexp which runs to
     //the next '/' a dozen lines below, while the one-line fragment
     //tokenizes it as a plain Symbol
-    if (NFragStart > NStart) and
-      (FTagList.InternalGet(NKeep)^.Rule <> lTokenList.InternalGet(0)^.Rule) then
+    if (NFragStart > NStartBufOffset) and
+      (FTagList.InternalGet(NTokIndexKeep)^.Rule <> lTokenList.InternalGet(0)^.Rule) then
       begin
         AReason := 'token_rule_change';
         Exit;
@@ -4730,21 +4731,21 @@ begin
   //inserted letter merges into a keyword token: the whole text of
   //"const" is inside the common prefix of "consta", but the token
   //changed), so the text boundary is not used
-  NWin := NKeep;
+  NTokIndexBeforeEdited := NTokIndexKeep;
   NPreNew := 0;
-  while (NWin < NTokIndexLast) and (NPreNew < NFragsCnt) and
-    SameTok(lTokenList.InternalGet(NPreNew)^, NFragStart, FTagList.InternalGet(NWin)^) do
+  while (NTokIndexBeforeEdited < NTokIndexLast) and (NPreNew < NFragsCnt) and
+    SameTok(lTokenList.InternalGet(NPreNew)^, NFragStart, FTagList.InternalGet(NTokIndexBeforeEdited)^) do
   begin
-    Inc(NWin);
+    Inc(NTokIndexBeforeEdited);
     Inc(NPreNew);
   end;
 
-  NDlt := NLenNew - NLenOld;
-  NTokIndexDelta := NFragsCnt - (NTokIndexLast - NKeep);
+  NLenDelta := NLenNew - NLenOld;
+  NTokIndexDelta := NFragsCnt - (NTokIndexLast - NTokIndexKeep);
   SetLength(lMap, NTokIndexLast - NTokIndexFirst);
   for i := 0 to High(lMap) do
     lMap[i] := -1;
-  for i := NKeep to NWin - 1 do
+  for i := NTokIndexKeep to NTokIndexBeforeEdited - 1 do
     lMap[i - NTokIndexFirst] := i;
 
   //tokens after the edited range: the fragment must reproduce them too,
@@ -4754,18 +4755,18 @@ begin
   //an inserted letter merges into a keyword token: the whole text of
   //"const" is inside the common suffix of "consta", but the token
   //changed), so the text boundary is not used
-  NWinEnd := NTokIndexLast;
+  NTokIndexAfterEdited := NTokIndexLast;
   NSufFrag := NFragsCnt;
-  while (NWinEnd > NWin) and (NSufFrag > NPreNew) and
-    SameTok(lTokenList.InternalGet(NSufFrag - 1)^, NFragStart - NDlt,
-      FTagList.InternalGet(NWinEnd - 1)^) do
+  while (NTokIndexAfterEdited > NTokIndexBeforeEdited) and (NSufFrag > NPreNew) and
+    SameTok(lTokenList.InternalGet(NSufFrag - 1)^, NFragStart - NLenDelta,
+      FTagList.InternalGet(NTokIndexAfterEdited - 1)^) do
   begin
-    Dec(NWinEnd);
+    Dec(NTokIndexAfterEdited);
     Dec(NSufFrag);
   end;
-  NSufOld := NTokIndexLast - NWinEnd;
+  NSufOld := NTokIndexLast - NTokIndexAfterEdited;
   for i := 0 to NSufOld - 1 do
-    lMap[NWinEnd + i - NTokIndexFirst] := NKeep + NSufFrag + i;
+    lMap[NTokIndexAfterEdited + i - NTokIndexFirst] := NTokIndexKeep + NSufFrag + i;
 
   //the edited region must keep matching for block rules: their rules match
   //over token sequences, a rule can fire at a token of another line with
@@ -4794,11 +4795,11 @@ begin
   //  after the splice (before the function returns), so a chain which
   //  stopped matching makes the splice fail. Conditions without a word
   //  list match by token type only, like in the pairwise case
-  bCntChanged := (NWinEnd - NWin) <> (NSufFrag - NPreNew);
+  bCntChanged := (NTokIndexAfterEdited - NTokIndexBeforeEdited) <> (NSufFrag - NPreNew);
   if not bCntChanged then
   begin
-    for i := 0 to NWinEnd - NWin - 1 do
-      if not TypeChangeSafe(Buffer.FText, FTagList.InternalGet(NWin + i),
+    for i := 0 to NTokIndexAfterEdited - NTokIndexBeforeEdited - 1 do
+      if not TypeChangeSafe(Buffer.FText, FTagList.InternalGet(NTokIndexBeforeEdited + i),
         AFragment.Buffer.FText, lTokenList.InternalGet(NPreNew + i)) then
         begin
           AReason := 'type_safe_change';
@@ -4820,7 +4821,7 @@ begin
     for i := 0 to FRanges.Count - 1 do
     begin
       lRange := TecTextRange(FRanges[i]);
-      if (lRange.StartIdx >= NWin) and (lRange.StartIdx < NWinEnd) then
+      if (lRange.StartIdx >= NTokIndexBeforeEdited) and (lRange.StartIdx < NTokIndexAfterEdited) then
       begin
         AReason := 'range_bad';
         Exit;
@@ -4835,7 +4836,7 @@ begin
         lCond := lBlockRule.ConditionList[j];
         bSomeOld := False;
         bAllOld := True;
-        for k := NWin to NWinEnd - 1 do
+        for k := NTokIndexBeforeEdited to NTokIndexAfterEdited - 1 do
           if lCond.CheckToken(Buffer.FText, FTagList.InternalGet(k)) then
             bSomeOld := True
           else
@@ -4864,22 +4865,22 @@ begin
   for i := 0 to FRanges.Count - 1 do
   begin
     lRange := TecTextRange(FRanges[i]);
-    if (lRange.EndIdx >= NWin) and (lRange.EndIdx < NWinEnd) then
+    if (lRange.EndIdx >= NTokIndexBeforeEdited) and (lRange.EndIdx < NTokIndexAfterEdited) then
     begin
       AReason := 'range_1';
       Exit;
     end;
-    if (lRange.IdentIdx >= NWin) and (lRange.IdentIdx < NWinEnd) then
+    if (lRange.IdentIdx >= NTokIndexBeforeEdited) and (lRange.IdentIdx < NTokIndexAfterEdited) then
     begin
       AReason := 'range_2';
       Exit;
     end;
-    if (lRange.FCondIndex >= NWin) and (lRange.FCondIndex < NWinEnd) then
+    if (lRange.FCondIndex >= NTokIndexBeforeEdited) and (lRange.FCondIndex < NTokIndexAfterEdited) then
     begin
       AReason := 'range_3';
       Exit;
     end;
-    if (lRange.FEndCondIndex >= NWin) and (lRange.FEndCondIndex < NWinEnd) then
+    if (lRange.FEndCondIndex >= NTokIndexBeforeEdited) and (lRange.FEndCondIndex < NTokIndexAfterEdited) then
     begin
       AReason := 'range_4';
       Exit;
@@ -4892,8 +4893,8 @@ begin
   //may have a landmark in the middle (checked above: no range begins on
   //an edited token, and the landmark checks rejected the other indexes)
   if not bCntChanged then
-    for i := 0 to NWinEnd - NWin - 1 do
-      lMap[NWin + i - NTokIndexFirst] := NKeep + NPreNew + i;
+    for i := 0 to NTokIndexAfterEdited - NTokIndexBeforeEdited - 1 do
+      lMap[NTokIndexBeforeEdited + i - NTokIndexFirst] := NTokIndexKeep + NPreNew + i;
 
   //all ranges must keep valid token indexes
   for i := 0 to FRanges.Count - 1 do
@@ -4934,11 +4935,11 @@ begin
   for i := 0 to FRanges.Count - 1 do
   begin
     lRange := TecTextRange(FRanges[i]);
-    if (lRange.StartIdx < NKeep) or (lRange.StartIdx >= NTokIndexLast) then Continue;
+    if (lRange.StartIdx < NTokIndexKeep) or (lRange.StartIdx >= NTokIndexLast) then Continue;
     MapIdx(lRange.StartIdx, idx);
     bFound := False;
     for j := 0 to High(lRangeList) do
-      if (not lFragUsed[j]) and (lRangeList[j].Rule = lRange.Rule) and (lRangeList[j].StartIdx = idx - NKeep) then
+      if (not lFragUsed[j]) and (lRangeList[j].Rule = lRange.Rule) and (lRangeList[j].StartIdx = idx - NTokIndexKeep) then
       begin
         lFragUsed[j] := True;
         bFound := True;
@@ -4955,7 +4956,7 @@ begin
       //detection. An edit on/right of the start token still goes the
       //old way (mostly already rejected by the range-end checks above)
       if (lRange.FCondIndex - lRange.Rule.CheckOffset < NTokIndexLast) or
-         (NWinEnd > lRange.StartIdx) then
+         (NTokIndexAfterEdited > lRange.StartIdx) then
       begin
         AReason := 'range_not_found';
         Exit;
@@ -4998,7 +4999,7 @@ begin
     if ALine + 1 < Buffer.Count then
     begin
       if (NPreNew = 0) and
-         (lTokenList.InternalGet(0)^.Rule <> FTagList.InternalGet(NKeep)^.Rule) then
+         (lTokenList.InternalGet(0)^.Rule <> FTagList.InternalGet(NTokIndexKeep)^.Rule) then
       begin
         AReason := 'frag_rule';
         Exit;
@@ -5066,7 +5067,7 @@ begin
   //The count check is the cheap invariant test: any flow which changed
   //FTagList without a publish breaks it, and such a state goes the old
   //way, like any other doubt here
-  if PublicData.Tokens.Count <> NCount then
+  if PublicData.Tokens.Count <> NTokCount then
   begin
     AReason := 'pubdata_tok_count';
     Exit;
@@ -5076,8 +5077,8 @@ begin
   //The list structure is not rebuilt - the old way (ClearFromIndex + Add
   //of the fragment tokens + re-Add of all tail items) moved the whole
   //tail of a big file on every edit. Instead:
-  //- the window [NKeep..NTokIndexLast) is overwritten in place: fragment token
-  //  i goes into slot NKeep+i;
+  //- the window [NTokIndexKeep..NTokIndexLast) is overwritten in place: fragment token
+  //  i goes into slot NTokIndexKeep+i;
   //- Insert/Delete is done only for the difference of the token count.
   //  The equal-count case (the typical one: a letter typed inside a
   //  name or a string constant) needs neither. The count changes when
@@ -5096,13 +5097,13 @@ begin
 
   //the tail first: the loop runs by the old indexes, the Insert/Delete
   //of the window below shifts them
-  if NDlt <> 0 then
-    for i := NTokIndexLast to NCount - 1 do
+  if NLenDelta <> 0 then
+    for i := NTokIndexLast to NTokCount - 1 do
     begin
-      Inc(FTagList.InternalGet(i)^.Range.StartPos, NDlt);
-      Inc(FTagList.InternalGet(i)^.Range.EndPos, NDlt);
-      Inc(PublicData.Tokens.InternalGet(i)^.Range.StartPos, NDlt);
-      Inc(PublicData.Tokens.InternalGet(i)^.Range.EndPos, NDlt);
+      Inc(FTagList.InternalGet(i)^.Range.StartPos, NLenDelta);
+      Inc(FTagList.InternalGet(i)^.Range.EndPos, NLenDelta);
+      Inc(PublicData.Tokens.InternalGet(i)^.Range.StartPos, NLenDelta);
+      Inc(PublicData.Tokens.InternalGet(i)^.Range.EndPos, NLenDelta);
     end;
 
   //the window: the fragment tokens with adjusted positions
@@ -5121,31 +5122,31 @@ begin
     end
     else
     begin
-      lToken.Range.PointStart := Point(lToken.Range.PointStart.X + NFragStart - NStart, ALine);
-      lToken.Range.PointEnd := Point(lToken.Range.PointEnd.X + NFragStart - NStart, ALine);
+      lToken.Range.PointStart := Point(lToken.Range.PointStart.X + NFragStart - NStartBufOffset, ALine);
+      lToken.Range.PointEnd := Point(lToken.Range.PointEnd.X + NFragStart - NStartBufOffset, ALine);
     end;
     lFragTokens[i] := lToken;
   end;
 
-  NWinCnt := NTokIndexLast - NKeep;
+  NWinCnt := NTokIndexLast - NTokIndexKeep;
   for i := 0 to Min(NFragsCnt, NWinCnt) - 1 do
   begin
-    FTagList.InternalGet(NKeep + i)^ := lFragTokens[i];
-    PublicData.Tokens.InternalGet(NKeep + i)^ := lFragTokens[i];
+    FTagList.InternalGet(NTokIndexKeep + i)^ := lFragTokens[i];
+    PublicData.Tokens.InternalGet(NTokIndexKeep + i)^ := lFragTokens[i];
   end;
   if NFragsCnt > NWinCnt then
     //the line got more tokens: insert only the new ones
     for i := NWinCnt to NFragsCnt - 1 do
     begin
-      FTagList.Insert(NKeep + i, lFragTokens[i]);
-      PublicData.Tokens.Insert(NKeep + i, lFragTokens[i]);
+      FTagList.Insert(NTokIndexKeep + i, lFragTokens[i]);
+      PublicData.Tokens.Insert(NTokIndexKeep + i, lFragTokens[i]);
     end
   else
   if NFragsCnt < NWinCnt then
   begin
     //the line got fewer tokens: delete only the excess
-    FTagList.DeleteRange(NKeep + NFragsCnt, NKeep + NWinCnt - 1);
-    PublicData.Tokens.DeleteRange(NKeep + NFragsCnt, NKeep + NWinCnt - 1);
+    FTagList.DeleteRange(NTokIndexKeep + NFragsCnt, NTokIndexKeep + NWinCnt - 1);
+    PublicData.Tokens.DeleteRange(NTokIndexKeep + NFragsCnt, NTokIndexKeep + NWinCnt - 1);
   end;
 
   //lSubRange-lexer blocks after the edited line: shift their positions like
@@ -5155,15 +5156,15 @@ begin
   for i := 0 to FSubLexerBlocks.Count - 1 do
   begin
     lSubRange := FSubLexerBlocks.InternalGet(i);
-    if lSubRange^.Range.StartPos >= NStart + NLenOld then
+    if lSubRange^.Range.StartPos >= NStartBufOffset + NLenOld then
     begin
-      Inc(lSubRange^.Range.StartPos, NDlt);
+      Inc(lSubRange^.Range.StartPos, NLenDelta);
       if lSubRange^.Range.EndPos >= 0 then
-        Inc(lSubRange^.Range.EndPos, NDlt);
+        Inc(lSubRange^.Range.EndPos, NLenDelta);
       if lSubRange^.CondStartPos >= 0 then
-        Inc(lSubRange^.CondStartPos, NDlt);
+        Inc(lSubRange^.CondStartPos, NLenDelta);
       if lSubRange^.CondEndPos >= 0 then
-        Inc(lSubRange^.CondEndPos, NDlt);
+        Inc(lSubRange^.CondEndPos, NLenDelta);
       //PointStart/PointEnd: lines after the edited line don't move
     end;
   end;
@@ -5184,7 +5185,7 @@ begin
     lRange.FCondIndex := idx;
     MapIdx(lRange.FEndCondIndex, idx);
     lRange.FEndCondIndex := idx;
-    if lRange.StartIdx >= NKeep then
+    if lRange.StartIdx >= NTokIndexKeep then
       lRange.StartPos := FTagList.InternalGet(lRange.StartIdx)^.Range.StartPos;
   end;
   //published fold ranges: re-copy from the remapped ranges (cheap: the
@@ -5198,12 +5199,12 @@ begin
     lStateChanges[i] := FStateChanges[i];
   FStateChanges.Clear;
   for i := 0 to High(lStateChanges) do
-    if lStateChanges[i].TokenCount < NKeep then
+    if lStateChanges[i].TokenCount < NTokIndexKeep then
       FStateChanges.Add(lStateChanges[i]);
   for i := 0 to AFragment.FStateChanges.Count - 1 do
   begin
     lStateChange := AFragment.FStateChanges[i];
-    Inc(lStateChange.TokenCount, NKeep);
+    Inc(lStateChange.TokenCount, NTokIndexKeep);
     FStateChanges.Add(lStateChange);
   end;
   for i := 0 to High(lStateChanges) do
@@ -5216,8 +5217,8 @@ begin
 
   if NFragsCnt > 0 then
   begin
-    TokenIndexer[ALine] := NKeep;
-    lToken := FTagList.InternalGet(NKeep)^;
+    TokenIndexer[ALine] := NTokIndexKeep;
+    lToken := FTagList.InternalGet(NTokIndexKeep)^;
     if Assigned(lToken.Style) then
       KindIndexer[ALine] := lToken.Style.TokenKind
     else
@@ -5233,7 +5234,7 @@ begin
       Inc(TokenIndexer[i], NTokIndexDelta);
 
   FLastAnalPos := 0;
-  FStartSepRangeAnal := NKeep;
+  FStartSepRangeAnal := NTokIndexKeep;
   //the next run of the parser thread re-parses this line too
   if FChangeAtLine < 0 then
     FChangeAtLine := ALine
@@ -5283,8 +5284,8 @@ begin
       //edited line (the new tail begins at NTokIndexLast + NTokIndexDelta)
       if lRange.FCondIndex < NTokIndexLast + NTokIndexDelta then Continue;
       if SNewFull = '' then
-        SNewFull := Copy(Buffer.FText, 1, NStart) + ANewLineText +
-          Copy(Buffer.FText, NStart + NLenOld + 1, MaxInt);
+        SNewFull := Copy(Buffer.FText, 1, NStartBufOffset) + ANewLineText +
+          Copy(Buffer.FText, NStartBufOffset + NLenOld + 1, MaxInt);
       if not lBlockRule.Check(SNewFull, Self, lRange.FCondIndex + 1, NRefIdx) then
       begin
         AReason := 'count_change_cond_idx';
