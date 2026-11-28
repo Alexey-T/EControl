@@ -1112,6 +1112,7 @@ var
 
     IndentFolding_CheckBracketsAreClosed: boolean;
 
+    //fast-path of parsing when changed only 1 line:
     //if the line part before the first touched token is longer, the fragment
     //starts at that token, otherwise at the line begin, so the lexer gets
     //the whole left context of the line
