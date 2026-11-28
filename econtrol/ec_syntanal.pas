@@ -182,7 +182,7 @@ type
     constructor Create(ARule: TRuleCollectionItem;
       AStartPos, AEndPos: integer;
       const APointStart, APointEnd: TPoint);
-    function GetStr(const Source: ecString; ATrimLeft: boolean=False): ecString; // Alexey
+    function GetString(ABuffer: TATStringBuffer; ATrimLeft: boolean=False): ecString;
     function Style: TecSyntaxFormat;
     class operator =(const A, B: TecSyntToken): boolean;
   end;
@@ -1391,20 +1391,26 @@ begin
     TokenType := 0;
 end;
 
-function TecSyntToken.GetStr(const Source: ecString; ATrimLeft: boolean=False): ecString;
-// Alexey: added ATrimLeft
+function TecSyntToken.GetString(ABuffer: TATStringBuffer; ATrimLeft: boolean): ecString;
 var
-  St, Len: integer;
+  NStart, NEnd, NLen, NBufferLen: integer;
 begin
-  St := Range.StartPos+1;
-  Len := Range.EndPos - Range.StartPos;
+  NStart := ABuffer.CaretToStr(Range.PointStart);
+  NEnd := ABuffer.CaretToStr(Range.PointEnd);
+  NLen := NEnd - NStart;
+  Inc(NStart);
+
   if ATrimLeft then
-    while (Len>0) and (St>0) and (St<=Length(Source)) and IsSpaceChar(Source[St]) do
+  begin
+    NBufferLen := Length(ABuffer.FText);
+    while (NLen>0) and (NStart>0) and (NStart<=NBufferLen) and IsSpaceChar(ABuffer.FText[NStart]) do
     begin
-      Inc(St);
-      Dec(Len);
+      Inc(NStart);
+      Dec(NLen);
     end;
-  Result := Copy(Source, St, Len);
+  end;
+
+  Result := Copy(ABuffer.FText, NStart, NLen);
 end;
 
 class operator TecSyntToken.=(const A, B: TecSyntToken): boolean;
@@ -1508,10 +1514,10 @@ begin
    end;
   if FTagList.Count > 0 then
    begin
-    if FCondType in [tcMask, tcStrictMask] then
+     if FCondType in [tcMask, tcStrictMask] then
      begin
        UpdateRegexes;
-       SToken := AToken.GetStr(ABuffer.FText, True); // Alexey
+       SToken := AToken.GetString(ABuffer, True);
 
        for i := 0 to FTagList.Count - 1 do
         begin
