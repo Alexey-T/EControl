@@ -2551,7 +2551,7 @@ begin
     raise Exception.Create('TextBuffer not passed to parser');
   FOwner := AOwner;
   FBuffer := ABuffer;
-  FTagList := TecTokenList.Create(False);
+  FTagList := TecTokenList.Create;
   FSubLexerBlocks := TecSubLexerRanges.Create;
   FOwner.FClientList.Add(Self);
   FCurState := 0;

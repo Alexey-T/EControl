@@ -78,7 +78,7 @@ type
     function CompProcForLine(AValuePtr: PRange; ALine: integer): integer;
     function CompLines(AItemIndex, ALine: integer): integer;
   public
-    constructor Create(UnionSiblings: Boolean = True);
+    constructor Create;
     function IsIndexValid(AIndex: integer): boolean;
     function Add(const Range: GRange): integer; virtual;
     procedure ClearFromIndex(AIndex: integer);
@@ -178,7 +178,7 @@ end;
 
 { TecRangeList }
 
-constructor GRangeList<GRange>.Create(UnionSiblings: Boolean);
+constructor GRangeList<GRange>.Create;
 begin
   inherited Create;
   Capacity := 1024;
