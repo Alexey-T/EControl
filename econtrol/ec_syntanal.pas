@@ -602,7 +602,7 @@ type
 
     function GetLastPos: integer;
     function ExtractTag(var APos: integer; ADisableFolding: Boolean): Boolean;
-    function GetTags(Index: integer): PecSyntToken;
+    function GetTags(AIndex: integer): PecSyntToken;
     function GetSubLexerRangeCount: integer;
 
     function CheckBracketsClosed(ATokenIndexFrom, ATokenIndexTo, AFinalLevel: integer): boolean; //Alexey
@@ -617,18 +617,18 @@ type
 
   protected
     function GetTokenCount: integer; override;
-    function GetTokenStrEx(Index: integer; ATags: TecTokenList): ecString;
-    function GetTokenType(Index: integer): integer; override;
-    function CloseAtEnd(StartTagIdx: integer): Boolean; virtual; abstract;
+    function GetTokenStrEx(AIndex: integer; ATags: TecTokenList): ecString;
+    function GetTokenType(AIndex: integer): integer; override;
+    function CloseAtEnd(AStartTagIdx: integer): Boolean; virtual; abstract;
   protected
     function Finished: Boolean; virtual;
-    function IsEnabled(Rule: TRuleCollectionItem; OnlyGlobal: Boolean): Boolean; virtual;
-    procedure ApplyStates(Rule: TRuleCollectionItem);
+    function IsEnabled(ARule: TRuleCollectionItem; AOnlyGlobal: Boolean): Boolean; virtual;
+    procedure ApplyStates(ARule: TRuleCollectionItem);
     procedure SaveState;
     procedure RestoreState;
     procedure ClearTokenIndexer; //Alexey
-    procedure UpdateTokenIndexer(constref Token: TecSyntToken); //Alexey
-    procedure FindAutoFoldRange(constref Token: TecSyntToken; ATokenKind: TecTokenKind); //Alexey
+    procedure UpdateTokenIndexer(constref AToken: TecSyntToken); //Alexey
+    procedure FindAutoFoldRange(constref AToken: TecSyntToken; ATokenKind: TecTokenKind); //Alexey
     procedure DebugTokenIndexer; //Alexey
     procedure DebugKindIndexer; //Alexey
   public
@@ -2601,12 +2601,12 @@ begin
   //FTagList.UpdateIndexer; // Alexey
 end;
 
-function TecParserResults.IsEnabled(Rule: TRuleCollectionItem;
-  OnlyGlobal: Boolean): Boolean;
+function TecParserResults.IsEnabled(ARule: TRuleCollectionItem;
+  AOnlyGlobal: Boolean): Boolean;
 begin
-  Result := Rule.Enabled and (not OnlyGlobal or Rule.AlwaysEnabled) and
-            ((Rule.StatesPresent = 0) or ((FCurState and Rule.StatesPresent) = Rule.StatesPresent)) and
-            ((Rule.StatesAbsent = 0) or ((FCurState and Rule.StatesAbsent) = 0));
+  Result := ARule.Enabled and (not AOnlyGlobal or ARule.AlwaysEnabled) and
+            ((ARule.StatesPresent = 0) or ((FCurState and ARule.StatesPresent) = ARule.StatesPresent)) and
+            ((ARule.StatesAbsent = 0) or ((FCurState and ARule.StatesAbsent) = 0));
 end;
 
 function TecParserResults.GetTokenCount: integer;
@@ -2614,18 +2614,18 @@ begin
   Result := FTagList.Count;
 end;
 
-function TecParserResults.GetTags(Index: integer): PecSyntToken;
+function TecParserResults.GetTags(AIndex: integer): PecSyntToken;
 begin
-  Result := FTagList.InternalGet(Index);
+  Result := FTagList.InternalGet(AIndex);
 end;
 
-function TecParserResults.GetTokenStrEx(Index: integer; ATags: TecTokenList): ecString;
+function TecParserResults.GetTokenStrEx(AIndex: integer; ATags: TecTokenList): ecString;
 var
   Ptr: PecSyntToken;
 begin
-  if Index >= 0 then
+  if AIndex >= 0 then
   begin
-    Ptr := ATags._GetItemPtr(Index);
+    Ptr := ATags._GetItemPtr(AIndex);
     Result := FBuffer.SubString(Ptr.Range.StartPos + 1, Ptr.Range.EndPos - Ptr.Range.StartPos)
   end
   else
@@ -2762,7 +2762,7 @@ begin
   end;
 end;
 
-procedure TecParserResults.UpdateTokenIndexer(constref Token: TecSyntToken);
+procedure TecParserResults.UpdateTokenIndexer(constref AToken: TecSyntToken);
 var
   NNewLen, NPrevLen, NTokenIndex, NLine, NLine2: integer;
   NKind: TecTokenKind;
@@ -2782,14 +2782,14 @@ begin
     end;
   end;
 
-  NLine := Token.Range.PointStart.Y;
-  NLine2 := Token.Range.PointEnd.Y;
+  NLine := AToken.Range.PointStart.Y;
+  NLine2 := AToken.Range.PointEnd.Y;
   if NLine >= NNewLen then Exit;
   bMultiLineToken := NLine2 > NLine;
   bCheckAutoFold := False;
 
-  if Assigned(Token.Style) then
-    NKind := Token.Style.TokenKind
+  if Assigned(AToken.Style) then
+    NKind := AToken.Style.TokenKind
   else
     NKind := etkOther;
 
@@ -2824,10 +2824,10 @@ begin
     if (NKind <> etkOther) then
       if (EControlOptions.AutoFoldComments > 1) and Assigned(FOnAddRangeSimple) then
         if not Owner.DisableAutoFold then
-          FindAutoFoldRange(Token, NKind);
+          FindAutoFoldRange(AToken, NKind);
 end;
 
-procedure TecParserResults.FindAutoFoldRange(constref Token: TecSyntToken; ATokenKind: TecTokenKind);
+procedure TecParserResults.FindAutoFoldRange(constref AToken: TecSyntToken; ATokenKind: TecTokenKind);
   //
   //returns False for good line and for empty line
   function IsBadLine(N: integer): boolean; inline;
@@ -2848,7 +2848,7 @@ var
   PrevFrom, PrevTo: integer;
 begin
   LastFrom := -1;
-  LastTo := Token.Range.PointEnd.Y;
+  LastTo := AToken.Range.PointEnd.Y;
 
   if {EControlOptions.AutoFoldComments_BreakOnEmptyLine or} (ATokenKind=etkOther) then
     Dec(LastTo);
@@ -3420,17 +3420,17 @@ begin
   Result := FSubLexerBlocks.Count;
 end;
 
-function TecParserResults.GetTokenType(Index: integer): integer;
+function TecParserResults.GetTokenType(AIndex: integer): integer;
 begin
-  Result := Tags[Index].TokenType;
+  Result := Tags[AIndex].TokenType;
 end;
 
-procedure TecParserResults.ApplyStates(Rule: TRuleCollectionItem);
+procedure TecParserResults.ApplyStates(ARule: TRuleCollectionItem);
 begin
-  if Rule.StatesRemove <> 0 then
-    FCurState := FCurState and not Rule.StatesRemove;
-  if Rule.StatesAdd <> 0 then
-    FCurState := FCurState or Rule.StatesAdd;
+  if ARule.StatesRemove <> 0 then
+    FCurState := FCurState and not ARule.StatesRemove;
+  if ARule.StatesAdd <> 0 then
+    FCurState := FCurState or ARule.StatesAdd;
 end;
 
 procedure TecParserResults.RestoreState;
