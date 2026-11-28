@@ -58,7 +58,6 @@ type
     PointStart, PointEnd: TPoint;
     constructor Create(AStartPos, AEndPos: integer);
     constructor Create(AStartPos, AEndPos: integer; const APointStart, APointEnd: TPoint);
-    function Length: integer;
     class operator=(const a, b: TRange): boolean;
   end;
 
@@ -171,11 +170,6 @@ begin
   PointEnd.Y := -1;
 end;
 
-function TRange.Length: integer;
-begin
-  Result := EndPos - StartPos;
-end;
-
 class operator TRange.=(const a,b: TRange):boolean;
 // Not used in real work
 begin
@@ -191,7 +185,7 @@ begin
   inherited Create;
   //FUnionSiblings := UnionSiblings;
   //FSorted := false;
-  Capacity := 512; // Usually editor has many tokens
+  Capacity := 1024; // Usually editor has many tokens
 end;
 
 function GRangeList<GRange>.IsIndexValid(AIndex: integer): boolean; inline;
