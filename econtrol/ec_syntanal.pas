@@ -643,7 +643,7 @@ type
     destructor Destroy; override;
 
     procedure Clear; virtual;
-    function AnalyzerAtPos(APos: integer; ABlocks: TecSubLexerRanges): TecSyntAnalyzer;
+    function AnalyzerAtPos(AX, AY: integer; ABlocks: TecSubLexerRanges): TecSyntAnalyzer;
     function ParserStateAtPos(ATokenIndex: integer): integer;
 
     property Owner: TecSyntAnalyzer read FOwner;
@@ -3374,31 +3374,33 @@ begin
    FLastAnalPos := APos;
 end;
 
-function TecParserResults.AnalyzerAtPos(APos: integer; ABlocks: TecSubLexerRanges): TecSyntAnalyzer;
+function TecParserResults.AnalyzerAtPos(AX, AY: integer; ABlocks: TecSubLexerRanges): TecSyntAnalyzer;
 var
   Sub: PecSubLexerRange;
   N: integer;
 begin
   Result := FOwner;
-  if APos < 0 then Exit;
-  N := ABlocks.FindPriorAt(APos);
+  //validate the point like TATStringBuffer.CaretToStr did for the old APos param
+  if (AY < 0) or (AY >= FBuffer.Count) or (AX < 0) then Exit;
+  //caret after eol: clamp the column like CaretToStr did
+  if AX > FBuffer.LineLength(AY) then
+    AX := FBuffer.LineLength(AY);
+  N := ABlocks.FindPriorAtPoint(AX, AY);
   if N < 0 then Exit;
   Sub := ABlocks.InternalGet(N);
-  if (Sub.Range.StartPos <= APos) and
-     ((Sub.Range.EndPos < 0){Sub is not closed} or (APos <= Sub.Range.EndPos)) then //'<=' to fix CudaText #3933
+  //the point must be inside the Sub range: PointStart <= point <= PointEnd;
+  //'<=' for the end is the point version of 'APos <= EndPos' which fixed CudaText #3933;
+  //PointEnd.Y<0 means the Sub is not closed, it holds any point after PointStart
+  if ((Sub.Range.PointStart.Y < AY) or
+     ((Sub.Range.PointStart.Y = AY) and (Sub.Range.PointStart.X <= AX))) and
+     ((Sub.Range.PointEnd.Y < 0) or
+     (Sub.Range.PointEnd.Y > AY) or
+     ((Sub.Range.PointEnd.Y = AY) and (Sub.Range.PointEnd.X >= AX))) then
   begin
     Result := Sub.FinalSubAnalyzer;
     if Result = nil then
       Result := Sub.Rule.SyntAnalyzer;
   end;
-
- {
- for i := 0 to ABlocks.Count - 1 do
-  with ABlocks[i] do
-   if APos < Range.StartPos then Break else
-    if (Range.EndPos = -1) or (APos < Range.EndPos) then
-      Result := Rule.SyntAnalyzer;
-  }
 end;
 
 function TecParserResults.GetSubLexerRangeCount: integer;
