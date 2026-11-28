@@ -79,9 +79,7 @@ type
     function CompLines(AItemIndex, ALine: integer): integer;
   public
     constructor Create(UnionSiblings: Boolean = True);
-    //destructor Destroy; override;
     function IsIndexValid(AIndex: integer): boolean;
-    //property Sorted: boolean read FSorted write FSorted;
     function Add(const Range: GRange): integer; virtual;
     procedure ClearFromIndex(AIndex: integer);
     procedure ClearFromLine(ALine: integer);
@@ -183,9 +181,7 @@ end;
 constructor GRangeList<GRange>.Create(UnionSiblings: Boolean);
 begin
   inherited Create;
-  //FUnionSiblings := UnionSiblings;
-  //FSorted := false;
-  Capacity := 1024; // Usually editor has many tokens
+  Capacity := 1024;
 end;
 
 function GRangeList<GRange>.IsIndexValid(AIndex: integer): boolean; inline;
@@ -198,28 +194,6 @@ begin
   Result := Count;
   inherited Add(Range);
 end;
-
-(*
-function GRangeList<GRange>.Add2(const Range: GRange): integer;
-var
-  _Range: TRange absolute Range;
-begin
-  if not FSorted or (Count=0) then
-  begin
-    Result := Count;
-    inherited Add(Range);
-  end
-  else
-  begin
-    Result := FindPriorAt(_Range.StartPos);
-    Inc(Result);
-    if Result = Count then
-      inherited Add(Range)
-    else
-      inherited Insert(Result, Range);
-  end;
-end;
-*)
 
 function GRangeList<GRange>.FindNextAt(APos: integer): integer;
 begin
