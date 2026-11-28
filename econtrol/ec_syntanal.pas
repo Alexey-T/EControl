@@ -264,9 +264,9 @@ type
   private
     FOwner: TecTagBlockCondition;
     FOnChange: TNotifyEvent;
-    function GetItem(Index: integer): TecSingleTagCondition;
+    function GetItem(AIndex: integer): TecSingleTagCondition;
   protected
-    procedure Update(Item: TCollectionItem); override;
+    procedure Update(AItem: TCollectionItem); override;
     function  GetOwner: TPersistent; override;
   public
     constructor Create(AOwner: TecTagBlockCondition);
@@ -424,7 +424,7 @@ type
 
   TecBlockRuleCollection = class(TSyntCollection)
   private
-    function GetItem(Index: integer): TecTagBlockCondition;
+    function GetItem(AIndex: integer): TecTagBlockCondition;
   public
     constructor Create;
     function Add: TecTagBlockCondition;
@@ -469,7 +469,7 @@ type
 
   TecTokenRuleCollection = class(TSyntCollection)
   private
-    function GetItem(Index: integer): TecTokenRule;
+    function GetItem(AIndex: integer): TecTokenRule;
   public
     constructor Create;
     function Add: TecTokenRule;
@@ -513,7 +513,7 @@ type
 
   TecSubAnalyzerRules = class(TSyntCollection)
   private
-    function GetItem(Index: integer): TecSubAnalyzerRule;
+    function GetItem(AIndex: integer): TecSubAnalyzerRule;
   public
     constructor Create;
     function Add: TecSubAnalyzerRule;
@@ -602,7 +602,7 @@ type
 
     function GetLastPos: integer;
     function ExtractTag(var APos: integer; ADisableFolding: Boolean): Boolean;
-    function GetTags(Index: integer): PecSyntToken;
+    function GetTags(AIndex: integer): PecSyntToken;
     function GetSubLexerRangeCount: integer;
 
     function CheckBracketsClosed(ATokenIndexFrom, ATokenIndexTo, AFinalLevel: integer): boolean; //Alexey
@@ -617,19 +617,19 @@ type
 
   protected
     function GetTokenCount: integer; override;
-    function GetTokenStr(Index: integer): ecString; override;
-    function GetTokenStrEx(Index: integer; ATags: TecTokenList): ecString;
-    function GetTokenType(Index: integer): integer; override;
-    function CloseAtEnd(StartTagIdx: integer): Boolean; virtual; abstract;
+    function GetTokenStr(AIndex: integer): ecString; override;
+    function GetTokenStrEx(AIndex: integer; ATags: TecTokenList): ecString;
+    function GetTokenType(AIndex: integer): integer; override;
+    function CloseAtEnd(AStartTagIdx: integer): Boolean; virtual; abstract;
   protected
     function Finished: Boolean; virtual;
-    function IsEnabled(Rule: TRuleCollectionItem; OnlyGlobal: Boolean): Boolean; virtual;
-    procedure ApplyStates(Rule: TRuleCollectionItem);
+    function IsEnabled(ARule: TRuleCollectionItem; AOnlyGlobal: Boolean): Boolean; virtual;
+    procedure ApplyStates(ARule: TRuleCollectionItem);
     procedure SaveState;
     procedure RestoreState;
     procedure ClearTokenIndexer; //Alexey
-    procedure UpdateTokenIndexer(constref Token: TecSyntToken); //Alexey
-    procedure FindAutoFoldRange(constref Token: TecSyntToken; ATokenKind: TecTokenKind); //Alexey
+    procedure UpdateTokenIndexer(constref AToken: TecSyntToken); //Alexey
+    procedure FindAutoFoldRange(constref AToken: TecSyntToken; ATokenKind: TecTokenKind); //Alexey
     procedure DebugTokenIndexer; //Alexey
     procedure DebugKindIndexer; //Alexey
   public
@@ -649,9 +649,9 @@ type
     property Owner: TecSyntAnalyzer read FOwner;
     property Buffer: TATStringBuffer read FBuffer;
     property IsFinished: Boolean read FFinished;
-    function TokenIndent(Token: PecSyntToken): integer; // Alexey
-    function TagsSame(Index1, Index2: integer): boolean; // Alexey
-    function TagSameAs(Index: integer; const Str: ecString): boolean; // Alexey
+    function TokenIndent(AToken: PecSyntToken): integer; // Alexey
+    function TagsSame(AIndex1, AIndex2: integer): boolean; // Alexey
+    function TagSameAs(AIndex: integer; const AStr: ecString): boolean; // Alexey
     property ParserState: integer read FCurState write FCurState;
     property OnAddRangeSimple: TecOnAddRangeSimple read FOnAddRangeSimple write FOnAddRangeSimple; // Alexey
   end;
@@ -700,8 +700,8 @@ type
     procedure ClearSublexerRangesFromLine(ALine: integer);
     function GetDisabledFolding: boolean; //Alexey
     function GetRangeCount: integer;
-    function GetRanges(Index: integer): TecTextRange;
-    function GetOpened(Index: integer): TecTextRange;
+    function GetRanges(AIndex: integer): TecTextRange;
+    function GetOpened(AIndex: integer): TecTextRange;
     function GetOpenedCount: integer;
     procedure ClearPublicData;
     procedure UpdatePublicDataCore;
@@ -755,8 +755,8 @@ type
     //False = not applicable, nothing is changed
     function SpliceLineFragment(AFragment: TecClientSyntAnalyzer; ALine: integer;
       const ANewLineText: UnicodeString; out AReason: string): Boolean;
-    function PriorTokenAt(Pos: integer): integer;
-    function FindTokenAt(Pos: integer): integer;
+    function PriorTokenAt(APos: integer): integer;
+    function FindTokenAt(APos: integer): integer;
 
     property OnParseDone: TecParseDoneEvent read FOnParseDone write FOnParseDone;
     property OnProgressFirst: TNotifyEvent read FOnProgressFirst write FOnProgressFirst;
@@ -813,9 +813,9 @@ type
     procedure OnReadError(Reader: TReader; const Message: string; var Handled: Boolean); virtual;
   public
     procedure SaveToFile(const AFileName: string); virtual;
-    procedure SaveToStream(Stream: TStream); virtual;
+    procedure SaveToStream(AStream: TStream); virtual;
     procedure LoadFromFile(const AFileName: string); virtual;
-    procedure LoadFromStream(const Stream: TStream); virtual;
+    procedure LoadFromStream(const AStream: TStream); virtual;
   protected
     procedure SetName(const NewName: TComponentName); override;
     property FileName: string read FFileName;
@@ -929,7 +929,7 @@ type
     procedure ReadCodeTemplates(Reader: TReader);
     procedure LoadExtraData(const AFileName: string);
     procedure InitCommentRules;
-    procedure SetSampleText(const Value: TStrings);
+    procedure SetSampleText(const AValue: TStrings);
     procedure FormatsChanged(Sender: TCollection; Item: TSyntCollectionItem);
     procedure TokenRuleChanged(Sender: TCollection; Item: TSyntCollectionItem);
     procedure BlocksChanged(Sender: TCollection; Item: TSyntCollectionItem);
@@ -993,11 +993,11 @@ type
     //function AddClient(const Client: IecSyntClient; ABuffer: TATStringBuffer): TecClientSyntAnalyzer;
     procedure ClearClientContents;
     procedure UpdateClients;
-    function SubLexerName(Index: integer): string;
+    function SubLexerName(AIndex: integer): string;
     function ThemeMappingOfStyle(const AName: string): string;
 
-    procedure AddMasterLexer(SyntAnal: TecSyntAnalyzer);
-    procedure RemoveMasterLexer(SyntAnal: TecSyntAnalyzer);
+    procedure AddMasterLexer(ASyntAnal: TecSyntAnalyzer);
+    procedure RemoveMasterLexer(ASyntAnal: TecSyntAnalyzer);
 
     property Deleted: Boolean read FDeleted; //Alexey: used by TecLexerList and CudaText
     procedure MarkAsDeleted; //Alexey: used by TecLexerList
@@ -1650,9 +1650,9 @@ begin
   PropName := 'Conditions';
 end;
 
-function TecConditionCollection.GetItem(Index: integer): TecSingleTagCondition;
+function TecConditionCollection.GetItem(AIndex: integer): TecSingleTagCondition;
 begin
-  Result := TecSingleTagCondition(inherited Items[Index]);
+  Result := TecSingleTagCondition(inherited Items[AIndex]);
 end;
 
 function TecConditionCollection.GetOwner: TPersistent;
@@ -1660,7 +1660,7 @@ begin
   Result := FOwner;
 end;
 
-procedure TecConditionCollection.Update(Item: TCollectionItem);
+procedure TecConditionCollection.Update(AItem: TCollectionItem);
 begin
   inherited;
   if Assigned(FOnChange) then FOnChange(Self);
@@ -2222,9 +2222,9 @@ begin
   inherited Create(TecTagBlockCondition);
 end;
 
-function TecBlockRuleCollection.GetItem(Index: integer): TecTagBlockCondition;
+function TecBlockRuleCollection.GetItem(AIndex: integer): TecTagBlockCondition;
 begin
-  Result := TecTagBlockCondition(inherited Items[Index]);
+  Result := TecTagBlockCondition(inherited Items[AIndex]);
 end;
 
 { TecTokenRule }
@@ -2537,9 +2537,9 @@ begin
   inherited Create(TecTokenRule);
 end;
 
-function TecTokenRuleCollection.GetItem(Index: integer): TecTokenRule;
+function TecTokenRuleCollection.GetItem(AIndex: integer): TecTokenRule;
 begin
-  Result := TecTokenRule(inherited Items[Index]);
+  Result := TecTokenRule(inherited Items[AIndex]);
 end;
 
 { TecParserResults }
@@ -2590,12 +2590,12 @@ begin
   //FTagList.UpdateIndexer; // Alexey
 end;
 
-function TecParserResults.IsEnabled(Rule: TRuleCollectionItem;
-  OnlyGlobal: Boolean): Boolean;
+function TecParserResults.IsEnabled(ARule: TRuleCollectionItem;
+  AOnlyGlobal: Boolean): Boolean;
 begin
-  Result := Rule.Enabled and (not OnlyGlobal or Rule.AlwaysEnabled) and
-            ((Rule.StatesPresent = 0) or ((FCurState and Rule.StatesPresent) = Rule.StatesPresent)) and
-            ((Rule.StatesAbsent = 0) or ((FCurState and Rule.StatesAbsent) = 0));
+  Result := ARule.Enabled and (not AOnlyGlobal or ARule.AlwaysEnabled) and
+            ((ARule.StatesPresent = 0) or ((FCurState and ARule.StatesPresent) = ARule.StatesPresent)) and
+            ((ARule.StatesAbsent = 0) or ((FCurState and ARule.StatesAbsent) = 0));
 end;
 
 function TecParserResults.GetTokenCount: integer;
@@ -2603,36 +2603,36 @@ begin
   Result := FTagList.Count;
 end;
 
-function TecParserResults.GetTags(Index: integer): PecSyntToken;
+function TecParserResults.GetTags(AIndex: integer): PecSyntToken;
 begin
-  Result := FTagList.InternalGet(Index);
+  Result := FTagList.InternalGet(AIndex);
 end;
 
-function TecParserResults.GetTokenStrEx(Index: integer; ATags: TecTokenList): ecString;
+function TecParserResults.GetTokenStrEx(AIndex: integer; ATags: TecTokenList): ecString;
 var
   Ptr: PecSyntToken;
 begin
-  if Index >= 0 then
+  if AIndex >= 0 then
   begin
-    Ptr := ATags._GetItemPtr(Index);
+    Ptr := ATags._GetItemPtr(AIndex);
     Result := FBuffer.SubString(Ptr.Range.StartPos + 1, Ptr.Range.EndPos - Ptr.Range.StartPos)
   end
   else
     Result := '';
 end;
 
-function TecParserResults.GetTokenStr(Index: integer): ecString;
+function TecParserResults.GetTokenStr(AIndex: integer): ecString;
 begin
-  Result := GetTokenStrEx(Index, FTagList);
+  Result := GetTokenStrEx(AIndex, FTagList);
 end;
 
-function TecParserResults.TokenIndent(Token: PecSyntToken): integer; //Alexey
+function TecParserResults.TokenIndent(AToken: PecSyntToken): integer; //Alexey
 var
   N: integer;
   ch: WideChar;
 begin
   Result := 0;
-  N := Token.Range.StartPos+1;
+  N := AToken.Range.StartPos+1;
   while N>1 do
   begin
     Dec(N);
@@ -2649,7 +2649,7 @@ begin
       else
         Exit(80);
         {
-        if token begins not after spaces, return some big value;
+        if AToken begins not after spaces, return some big value;
         big value is needed for multiline tokens in Python:
         def f():
            s = '''ddd
@@ -2660,7 +2660,7 @@ begin
   end;
 end;
 
-function TecParserResults.TagsSame(Index1, Index2: integer): boolean; // Alexey
+function TecParserResults.TagsSame(AIndex1, AIndex2: integer): boolean; // Alexey
   //
   procedure SkipQuotes(var P: PWideChar; var Len: integer); inline;
   var
@@ -2684,8 +2684,8 @@ var
   St1, St2: integer;
   Ptr1, Ptr2: PWideChar;
 begin
-  T1 := Tags[Index1];
-  T2 := Tags[Index2];
+  T1 := Tags[AIndex1];
+  T2 := Tags[AIndex2];
   St1 := T1.Range.StartPos;
   St2 := T2.Range.StartPos;
   Len1 := T1.Range.EndPos - St1;
@@ -2707,20 +2707,20 @@ begin
   Result := strlicomp(Ptr1, Ptr2, Len1) = 0;
 end;
 
-function TecParserResults.TagSameAs(Index: integer; const Str: ecString): boolean; // Alexey
+function TecParserResults.TagSameAs(AIndex: integer; const AStr: ecString): boolean; // Alexey
 var
   T: PecSyntToken;
   Len: integer;
   St: integer;
 begin
-  T := Tags[Index];
+  T := Tags[AIndex];
   St := T.Range.StartPos;
   Len := T.Range.EndPos - St;
-  if Len <> Length(Str) then
+  if Len <> Length(AStr) then
     Exit(False);
   // case-sensitive
   Result := strlcomp(
-    PWideChar(Str),
+    PWideChar(AStr),
     PWideChar(@FBuffer.FText[St+1]),
     Len) = 0;
 end;
@@ -2756,7 +2756,7 @@ begin
   end;
 end;
 
-procedure TecParserResults.UpdateTokenIndexer(constref Token: TecSyntToken);
+procedure TecParserResults.UpdateTokenIndexer(constref AToken: TecSyntToken);
 var
   NNewLen, NPrevLen, NTokenIndex, NLine, NLine2: integer;
   NKind: TecTokenKind;
@@ -2776,22 +2776,22 @@ begin
     end;
   end;
 
-  NLine := Token.Range.PointStart.Y;
-  NLine2 := Token.Range.PointEnd.Y;
+  NLine := AToken.Range.PointStart.Y;
+  NLine2 := AToken.Range.PointEnd.Y;
   if NLine >= NNewLen then Exit;
   bMultiLineToken := NLine2 > NLine;
   bCheckAutoFold := False;
 
-  if Assigned(Token.Style) then
-    NKind := Token.Style.TokenKind
+  if Assigned(AToken.Style) then
+    NKind := AToken.Style.TokenKind
   else
     NKind := etkOther;
 
   NTokenIndex := FTagList.Count-1;
-  //token is first on the line?
+  //AToken is first on the line?
   if (TokenIndexer[NLine] < 0) or (NTokenIndex < TokenIndexer[NLine]) then
   begin
-    //for all lines of multi-line token
+    //for all lines of multi-line AToken
     for i := NLine to NLine2 do
     begin
       TokenIndexer[i] := NTokenIndex;
@@ -2802,7 +2802,7 @@ begin
   end
   else
   begin
-    //for next lines of multi-line token
+    //for next lines of multi-line AToken
     for i := NLine + 1 to NLine2 do
     begin
       TokenIndexer[i] := NTokenIndex;
@@ -2818,10 +2818,10 @@ begin
     if (NKind <> etkOther) then
       if (EControlOptions.AutoFoldComments > 1) and Assigned(FOnAddRangeSimple) then
         if not Owner.DisableAutoFold then
-          FindAutoFoldRange(Token, NKind);
+          FindAutoFoldRange(AToken, NKind);
 end;
 
-procedure TecParserResults.FindAutoFoldRange(constref Token: TecSyntToken; ATokenKind: TecTokenKind);
+procedure TecParserResults.FindAutoFoldRange(constref AToken: TecSyntToken; ATokenKind: TecTokenKind);
   //
   //returns False for good line and for empty line
   function IsBadLine(N: integer): boolean; inline;
@@ -2842,7 +2842,7 @@ var
   PrevFrom, PrevTo: integer;
 begin
   LastFrom := -1;
-  LastTo := Token.Range.PointEnd.Y;
+  LastTo := AToken.Range.PointEnd.Y;
 
   if {EControlOptions.AutoFoldComments_BreakOnEmptyLine or} (ATokenKind=etkOther) then
     Dec(LastTo);
@@ -2890,7 +2890,7 @@ begin
 
     NTokenIndex1 := TokenIndexer[NLineFrom];
     NTokenIndex2 := TokenIndexer[NLineOld];
-    //allow max 1 token per line! 0 is for multi-line comments
+    //allow max 1 AToken per line! 0 is for multi-line comments
     if (NTokenIndex1>=0) and (NTokenIndex2>=0) then
       if NTokenIndex2-NTokenIndex1 > 1 then
       begin
@@ -2911,7 +2911,7 @@ begin
     if NLineFrom>0 then
     begin
       PrevFrom := NLineFrom-1;
-      //scan up only if line before Token is empty (do not scan up often)
+      //scan up only if line before AToken is empty (do not scan up often)
       if TokenIndexer[PrevFrom]<0 then
       begin
         while (PrevFrom>0) and (TokenIndexer[PrevFrom]<0) do
@@ -3414,17 +3414,17 @@ begin
   Result := FSubLexerBlocks.Count;
 end;
 
-function TecParserResults.GetTokenType(Index: integer): integer;
+function TecParserResults.GetTokenType(AIndex: integer): integer;
 begin
-  Result := Tags[Index].TokenType;
+  Result := Tags[AIndex].TokenType;
 end;
 
-procedure TecParserResults.ApplyStates(Rule: TRuleCollectionItem);
+procedure TecParserResults.ApplyStates(ARule: TRuleCollectionItem);
 begin
-  if Rule.StatesRemove <> 0 then
-    FCurState := FCurState and not Rule.StatesRemove;
-  if Rule.StatesAdd <> 0 then
-    FCurState := FCurState or Rule.StatesAdd;
+  if ARule.StatesRemove <> 0 then
+    FCurState := FCurState and not ARule.StatesRemove;
+  if ARule.StatesAdd <> 0 then
+    FCurState := FCurState or ARule.StatesAdd;
 end;
 
 procedure TecParserResults.RestoreState;
@@ -4215,14 +4215,14 @@ begin
   UpdatePublicDataOnTextChange;
 end;
 
-function TecClientSyntAnalyzer.PriorTokenAt(Pos: integer): integer;
+function TecClientSyntAnalyzer.PriorTokenAt(APos: integer): integer;
 begin
-  Result := FTagList.FindPriorAt(Pos);
+  Result := FTagList.FindPriorAt(APos);
 end;
 
-function TecClientSyntAnalyzer.FindTokenAt(Pos: integer): integer;
+function TecClientSyntAnalyzer.FindTokenAt(APos: integer): integer;
 begin
-  Result := FTagList.FindAt(Pos);
+  Result := FTagList.FindAt(APos);
 end;
 
 procedure TecClientSyntAnalyzer.DoParseDone(ATime: integer);
@@ -4254,9 +4254,9 @@ begin
   Result := FRanges.Count;
 end;
 
-function TecClientSyntAnalyzer.GetRanges(Index: integer): TecTextRange;
+function TecClientSyntAnalyzer.GetRanges(AIndex: integer): TecTextRange;
 begin
-  Result := TecTextRange(FRanges[Index]);
+  Result := TecTextRange(FRanges[AIndex]);
 end;
 
 function TecClientSyntAnalyzer.ParseFragment(const AText: UnicodeString): Boolean;
@@ -5886,9 +5886,9 @@ begin
   PublicData.FinishedPartially := False;
 end;
 
-function TecClientSyntAnalyzer.GetOpened(Index: integer): TecTextRange;
+function TecClientSyntAnalyzer.GetOpened(AIndex: integer): TecTextRange;
 begin
-  Result := TecTextRange(FOpenedBlocks[Index]);
+  Result := TecTextRange(FOpenedBlocks[AIndex]);
 end;
 
 function TecClientSyntAnalyzer.GetOpenedCount: integer;
@@ -6122,10 +6122,10 @@ begin
   CloseFile(F);
 end;
 
-function TecSyntAnalyzer.SubLexerName(Index: integer): string;
+function TecSyntAnalyzer.SubLexerName(AIndex: integer): string;
 begin
-  if (Index>=0) and (Index<=High(SubLexerNames)) then
-    Result := SubLexerNames[Index]
+  if (AIndex>=0) and (AIndex<=High(SubLexerNames)) then
+    Result := SubLexerNames[AIndex]
   else
     Result := '';
 end;
@@ -6965,9 +6965,9 @@ begin
   end;
 end;
 
-procedure TecSyntAnalyzer.SetSampleText(const Value: TStrings);
+procedure TecSyntAnalyzer.SetSampleText(const AValue: TStrings);
 begin
-  FSampleText.Assign(Value);
+  FSampleText.Assign(AValue);
 end;
 
 function TecSyntAnalyzer.GetToken(AClient: TecParserResults; const Source: ecString;
@@ -7311,19 +7311,19 @@ begin
   Change;
 end;
 
-procedure TecSyntAnalyzer.AddMasterLexer(SyntAnal: TecSyntAnalyzer);
+procedure TecSyntAnalyzer.AddMasterLexer(ASyntAnal: TecSyntAnalyzer);
 begin
-  if Assigned(SyntAnal) and (SyntAnal <> Self) and
-     (FMasters.IndexOf(SyntAnal) = -1) then
+  if Assigned(ASyntAnal) and (ASyntAnal <> Self) and
+     (FMasters.IndexOf(ASyntAnal) = -1) then
    begin
-     FMasters.Add(SyntAnal);
-     SyntAnal.FreeNotification(Self);
+     FMasters.Add(ASyntAnal);
+     ASyntAnal.FreeNotification(Self);
    end;
 end;
 
-procedure TecSyntAnalyzer.RemoveMasterLexer(SyntAnal: TecSyntAnalyzer);
+procedure TecSyntAnalyzer.RemoveMasterLexer(ASyntAnal: TecSyntAnalyzer);
 begin
-  FMasters.Remove(SyntAnal);
+  FMasters.Remove(ASyntAnal);
 end;
 
 procedure TecSyntAnalyzer.MarkAsDeleted; //Alexey
@@ -7778,13 +7778,13 @@ begin
   end;
 end;
 
-procedure TLoadableComponent.LoadFromStream(const Stream: TStream);
+procedure TLoadableComponent.LoadFromStream(const AStream: TStream);
 begin
   FSkipNewName := True;
   FCheckExistingName := True;
   try
     FIgnoreReadErrors := False;
-    LoadComponentFromStream(Self, Stream, OnReadError);
+    LoadComponentFromStream(Self, AStream, OnReadError);
   finally
     FSkipNewName := False;
     FCheckExistingName := False;
@@ -7818,11 +7818,11 @@ begin
   FFileName := AFileName;
 end;
 
-procedure TLoadableComponent.SaveToStream(Stream: TStream);
+procedure TLoadableComponent.SaveToStream(AStream: TStream);
 begin
   FSaving := True;
   try
-    SaveComponentToStream(Self, Stream);
+    SaveComponentToStream(Self, AStream);
   finally
     FSaving := False;
   end;
@@ -7992,9 +7992,9 @@ begin
   inherited Create(TecSubAnalyzerRule);
 end;
 
-function TecSubAnalyzerRules.GetItem(Index: integer): TecSubAnalyzerRule;
+function TecSubAnalyzerRules.GetItem(AIndex: integer): TecSubAnalyzerRule;
 begin
-  Result := TecSubAnalyzerRule(inherited Items[Index]);
+  Result := TecSubAnalyzerRule(inherited Items[AIndex]);
 end;
 
 
