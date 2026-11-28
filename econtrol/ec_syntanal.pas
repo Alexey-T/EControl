@@ -1111,6 +1111,11 @@ var
     AutoFoldComments_BreakOnEmptyLine: boolean;
 
     IndentFolding_CheckBracketsAreClosed: boolean;
+
+    //if the line part before the first touched token is longer, the fragment
+    //starts at that token, otherwise at the line begin, so the lexer gets
+    //the whole left context of the line
+    FastParseMaxLenBeforeToken: integer;
   end;
 
 procedure AppLogException(E: Exception; const AText: string);
@@ -4300,11 +4305,6 @@ end;
 
 function TecClientSyntAnalyzer.SpliceLineFragment(AFragment: TecClientSyntAnalyzer;
   ALine: integer; const ANewLineText: UnicodeString; out AReason: string): Boolean;
-const
-  //if the line part before the first touched token is longer, the fragment
-  //starts at that token, otherwise at the line begin, so the lexer gets
-  //the whole left context of the line
-  cMaxLenBeforeToken = 400;
 var
   //data of the nested functions below (the rest of the vars is declared
   //below them, as close to the main body as the compiler allows)
@@ -4393,13 +4393,13 @@ var
   NCount, NKeep, NWin, NWinEnd: integer;
   NFragStart, NFragsCnt, NPreNew, NSufFrag, NSufOld: integer;
   NWinCnt: integer;
-  RefIdx, k, NLineY, NLineY2: integer;
-  i, j, idx: integer;
+  RefIdx, NLineY, NLineY2: integer;
   bFound, bCntChanged: boolean;
   bSomeOld, bSomeNew, bAllOld, bAllNew: boolean;
   bIndent, bOldBlank, bNewBlank: boolean;
   bPrependBreak: boolean;
   NOldInd, NNewInd: integer;
+  i, j, k, idx: integer;
 
 begin
   Result := False;
@@ -4531,7 +4531,7 @@ begin
     Inc(NKeep);
   NFragStart := NStart;
   if (NKeep < NLast) and
-    (FTagList.InternalGet(NKeep)^.Range.StartPos - NStart > cMaxLenBeforeToken) then
+    (FTagList.InternalGet(NKeep)^.Range.StartPos - NStart > EControlOptions.FastParseMaxLenBeforeToken) then
     NFragStart := FTagList.InternalGet(NKeep)^.Range.StartPos
   else
     NKeep := NFirst;
@@ -8002,5 +8002,6 @@ initialization
   EControlOptions.AutoFoldComments := 0;
   EControlOptions.AutoFoldComments_BreakOnEmptyLine := True;
   EControlOptions.IndentFolding_CheckBracketsAreClosed := True;
+  EControlOptions.FastParseMaxLenBeforeToken:= 400;
 
 end.
