@@ -4340,11 +4340,14 @@ var
 
   //count of leading spaces/tabs; ABlank = the line has nothing else
   function LineIndent(const S: UnicodeString; out ABlank: boolean): integer;
+  var
+    NLen: integer;
   begin
     Result := 0;
-    while (Result < Length(S)) and ((S[Result + 1] = ' ') or (S[Result + 1] = #9)) do
+    NLen := Length(S);
+    while (Result < NLen) and ((S[Result + 1] = ' ') or (S[Result + 1] = #9)) do
       Inc(Result);
-    ABlank := Result = Length(S);
+    ABlank := Result = NLen;
   end;
 
   //the token changed its type: is it safe for the block detection? Safe
