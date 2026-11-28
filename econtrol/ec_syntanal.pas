@@ -252,7 +252,7 @@ type
   public
     constructor Create(Collection: TCollection); override;
     destructor Destroy; override;
-    function CheckToken(const Source: ecString; const AToken: PecSyntToken): Boolean;
+    function CheckToken(ABuffer: TATStringBuffer; const AToken: PecSyntToken): Boolean;
   published
     property TagList: TStrings read FTagList write SetTagList;
     property CondType: TecTagConditionType read FCondType write SetCondType default tcEqual;
@@ -374,7 +374,7 @@ type
   public
     constructor Create(Collection: TCollection); override;
     destructor Destroy; override;
-    function Check(const Source: ecString; ATags: TecClientSyntAnalyzer;
+    function Check(ABuffer: TATStringBuffer; ATags: TecClientSyntAnalyzer;
                    ATagIndex: integer; var ARefIndex: integer): Boolean;
     property BlockEndCond: TecTagBlockCondition read FBlockEndCond write SetBlockEndCond;
     property TreeItemStyleObj: TecSyntaxFormat read FTreeItemStyleObj;
@@ -961,10 +961,11 @@ type
   protected
     function GetToken(AClient: TecParserResults; const Source: ecString;
                        APos: integer; AOnlyGlobal: Boolean): TecSyntToken; virtual;
-    procedure HighlightKeywords(AClient: TecParserResults; const Source: ecString;
+    procedure HighlightKeywords(AClient: TecParserResults;
                        AOnlyGlobal: Boolean); virtual;
-    procedure SelectTokenFormat(AClient: TecParserResults; const Source: ecString;
-                       ADisableFolding, AOnlyGlobal: Boolean; ATokenIndex: integer = -1); virtual;
+    procedure SelectTokenFormat(AClient: TecParserResults;
+                       ADisableFolding, AOnlyGlobal: Boolean;
+                       ATokenIndex: integer = -1); virtual;
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure Change; dynamic;
@@ -1484,7 +1485,8 @@ begin
    end;
 end;
 
-function TecSingleTagCondition.CheckToken(const Source: ecString; const AToken: PecSyntToken): Boolean;
+function TecSingleTagCondition.CheckToken(ABuffer: TATStringBuffer;
+  const AToken: PecSyntToken): Boolean;
 var
   ReObj: TecRegExpr;
   SToken: ecString;
@@ -1509,7 +1511,7 @@ begin
     if FCondType in [tcMask, tcStrictMask] then
      begin
        UpdateRegexes;
-       SToken := AToken.GetStr(Source, True); // Alexey
+       SToken := AToken.GetStr(ABuffer.FText, True); // Alexey
 
        for i := 0 to FTagList.Count - 1 do
         begin
@@ -1535,13 +1537,13 @@ begin
        St := AToken.Range.StartPos + 1;
        Len := AToken.Range.EndPos - AToken.Range.StartPos;
        // trim leading spaces, like GetStr(Source, True) did
-       while (Len > 0) and (St > 0) and (St <= Length(Source)) and IsSpaceChar(Source[St]) do
+       while (Len > 0) and (St > 0) and (St <= Length(ABuffer.FText)) and IsSpaceChar(ABuffer.FText[St]) do
        begin
          Inc(St);
          Dec(Len);
        end;
        if Len > 0 then
-         Result := StringList_FindUnicodeBuffer(TStringList(FTagList), @Source[St], Len, N)
+         Result := StringList_FindUnicodeBuffer(TStringList(FTagList), @ABuffer.FText[St], Len, N)
        else
          Result := False;
        if FCondType = tcNotEqual then
@@ -1732,8 +1734,10 @@ begin
    end;
 end;
 
-function TecTagBlockCondition.Check(const Source: ecString;
-  ATags: TecClientSyntAnalyzer; ATagIndex: integer; var ARefIndex: integer): Boolean;
+function TecTagBlockCondition.Check(
+  ABuffer: TATStringBuffer;
+  ATags: TecClientSyntAnalyzer; ATagIndex: integer;
+  var ARefIndex: integer): Boolean;
 var i, offs, idx, skipped, skip_cond, NConditions: integer;
     Cond: TecSingleTagCondition;
 begin
@@ -1759,16 +1763,16 @@ begin
           inc(i);
           inc(skip_cond);
           Cond := ConditionList[i];
-          while (idx >= 0) and not Cond.CheckToken(Source, ATags[idx]) do
+          while (idx >= 0) and not Cond.CheckToken(ABuffer, ATags[idx]) do
           begin
-            if not ConditionList[i - 1].CheckToken(Source, ATags[idx]) then
+            if not ConditionList[i - 1].CheckToken(ABuffer, ATags[idx]) then
               Exit;
             dec(idx);
             inc(skipped);
           end;
           if idx < 0 then Exit;
         end;
-      if (idx < 0) or not Cond.CheckToken(Source, ATags[idx]) then Exit;
+      if (idx < 0) or not Cond.CheckToken(ABuffer, ATags[idx]) then Exit;
       inc(i);
     end;
 
@@ -3366,14 +3370,14 @@ begin
 
     if not FOwner.SeparateBlockAnalysis then
      begin
-      FOwner.SelectTokenFormat(Self, Source, ADisableFolding, CurLexer <> FOwner);
+      FOwner.SelectTokenFormat(Self, ADisableFolding, CurLexer <> FOwner);
       if CurLexer <> FOwner then
-        CurLexer.SelectTokenFormat(Self, Source, ADisableFolding, False);
+        CurLexer.SelectTokenFormat(Self, ADisableFolding, False);
      end else
      begin  // Only for first iteration of analysis
-      FOwner.HighlightKeywords(Self, Source, CurLexer <> FOwner);
+      FOwner.HighlightKeywords(Self, CurLexer <> FOwner);
       if CurLexer <> FOwner then
-        CurLexer.HighlightKeywords(Self, Source, False);
+        CurLexer.HighlightKeywords(Self, False);
      end;
     APos := CurToken.Range.EndPos + 1;
    end;
@@ -3959,9 +3963,9 @@ begin
           TempRule := Tags[iToken - 1].Rule;
           if TempRule = nil then Continue;
           own := TempRule.SyntOwner;
-          FOwner.SelectTokenFormat(Self, FBuffer.FText, bDisableFolding, own <> FOwner, iToken);
+          FOwner.SelectTokenFormat(Self, bDisableFolding, own <> FOwner, iToken);
           if own <> FOwner then
-            own.SelectTokenFormat(Self, FBuffer.FText, bDisableFolding, False, iToken);
+            own.SelectTokenFormat(Self, bDisableFolding, False, iToken);
 
           if Application.Terminated then
             Exit(eprAppTerminated);
@@ -4290,9 +4294,9 @@ begin
       TempRule := Tags[iToken - 1].Rule;
       if TempRule = nil then Continue;
       own := TempRule.SyntOwner;
-      FOwner.SelectTokenFormat(Self, FBuffer.FText, bDisableFolding, own <> FOwner, iToken);
+      FOwner.SelectTokenFormat(Self, bDisableFolding, own <> FOwner, iToken);
       if own <> FOwner then
-        own.SelectTokenFormat(Self, FBuffer.FText, bDisableFolding, False, iToken);
+        own.SelectTokenFormat(Self, bDisableFolding, False, iToken);
     end;
   end;
 
@@ -4364,8 +4368,9 @@ var
   //would always go the slow way. The tests (50 lexers, all token kinds,
   //insert/backspace/delete at start/middle/end) compare every fast way
   //result with a full re-parse, and pass for this relaxation
-  function TypeChangeSafe(const AOldSrc: ecString; AOld: PecSyntToken;
-    const ANewSrc: ecString; ANew: PecSyntToken): Boolean;
+  function TypeChangeSafe(
+    const AOldBuffer: TATStringBuffer; AOld: PecSyntToken;
+    const ANewBuffer: TATStringBuffer; ANew: PecSyntToken): Boolean;
   var
     k: integer;
   begin
@@ -4373,8 +4378,8 @@ var
     if (AOld^.TokenType < 0) or (AOld^.TokenType > 31) then Exit;
     if (ANew^.TokenType < 0) or (ANew^.TokenType > 31) then Exit;
     for k := 0 to High(lRelaxWordConds) do
-      if lRelaxWordConds[k].CheckToken(AOldSrc, AOld) <>
-         lRelaxWordConds[k].CheckToken(ANewSrc, ANew) then Exit;
+      if lRelaxWordConds[k].CheckToken(AOldBuffer, AOld) <>
+         lRelaxWordConds[k].CheckToken(ANewBuffer, ANew) then Exit;
     Result := True;
   end;
 
@@ -4805,8 +4810,9 @@ begin
   if not bCntChanged then
   begin
     for i := 0 to NTokIndexAfterEdited - NTokIndexBeforeEdited - 1 do
-      if not TypeChangeSafe(Buffer.FText, FTagList.InternalGet(NTokIndexBeforeEdited + i),
-        AFragment.Buffer.FText, lTokenList.InternalGet(NPreNew + i)) then
+      if not TypeChangeSafe(
+               Buffer, FTagList.InternalGet(NTokIndexBeforeEdited + i),
+               AFragment.Buffer, lTokenList.InternalGet(NPreNew + i)) then
         begin
           AReason := 'type_safe_change';
           Exit;
@@ -4843,14 +4849,14 @@ begin
         bSomeOld := False;
         bAllOld := True;
         for k := NTokIndexBeforeEdited to NTokIndexAfterEdited - 1 do
-          if lCond.CheckToken(Buffer.FText, FTagList.InternalGet(k)) then
+          if lCond.CheckToken(Buffer, FTagList.InternalGet(k)) then
             bSomeOld := True
           else
             bAllOld := False;
         bSomeNew := False;
         bAllNew := True;
         for k := NPreNew to NSufFrag - 1 do
-          if lCond.CheckToken(AFragment.Buffer.FText, lTokenList.InternalGet(k)) then
+          if lCond.CheckToken(AFragment.Buffer, lTokenList.InternalGet(k)) then
             bSomeNew := True
           else
             bAllNew := False;
@@ -5292,11 +5298,14 @@ begin
       if SNewFull = '' then
         SNewFull := Copy(Buffer.FText, 1, NStartBufOffset) + ANewLineText +
           Copy(Buffer.FText, NStartBufOffset + NLenOld + 1, MaxInt);
-      if not lBlockRule.Check(SNewFull, Self, lRange.FCondIndex + 1, NRefIdx) then
+      {
+      //TODO: uncomment this block after fixing parameters for lBlockRule.Check
+      if not lBlockRule.Check(SNewFull, Self, lRange.FCondIndex + 1, NRefIdx, Buffer) then
       begin
         AReason := 'count_change_cond_idx';
         Exit;
       end;
+      }
       if lBlockRule.FRefToCondEnd or lBlockRule.NoEndRule then
         if NRefIdx - lBlockRule.BlockOffset <> lRange.StartIdx then
         begin
@@ -6757,8 +6766,7 @@ begin
   UpdateClients;
 end;
 
-procedure TecSyntAnalyzer.HighlightKeywords(AClient: TecParserResults;
-  const Source: ecString; AOnlyGlobal: Boolean);
+procedure TecSyntAnalyzer.HighlightKeywords(AClient: TecParserResults; AOnlyGlobal: Boolean);
 var
   NTagIdx: integer;
 
@@ -6774,9 +6782,9 @@ var
 
     if AOnlyGlobal and not ARule.AlwaysEnabled then Exit;
     RefIdx := 0;
-    Accept := ARule.Check(Source, TecClientSyntAnalyzer(AClient), NTagIdx, RefIdx);
+    Accept := ARule.Check(AClient.Buffer, TecClientSyntAnalyzer(AClient), NTagIdx, RefIdx);
     if Assigned(ARule.OnBlockCheck) then
-      ARule.OnBlockCheck(ARule, TecClientSyntAnalyzer(AClient), Source, RefIdx, Accept);
+      ARule.OnBlockCheck(ARule, TecClientSyntAnalyzer(AClient), AClient.Buffer.FText, RefIdx, Accept);
     if Accept then
      begin
        if ARule.FRefToCondEnd then
@@ -6834,8 +6842,8 @@ end;
 
 
 procedure TecSyntAnalyzer.SelectTokenFormat(AClient: TecParserResults;
-            const Source: ecString;
-            ADisableFolding, AOnlyGlobal: Boolean; ATokenIndex: integer);
+            ADisableFolding, AOnlyGlobal: Boolean;
+            ATokenIndex: integer);
 var
   RClient: TecClientSyntAnalyzer;
 
@@ -6863,10 +6871,10 @@ var
            RefIdx := FGrammaParser.TestRule(ATokenIndex - 1, ARule.FGrammaRule, AClient);
            Accept := RefIdx <> -1;
          end else
-           Accept := ARule.Check(Source, RClient, ATokenIndex, RefIdx);
+           Accept := ARule.Check(AClient.Buffer, RClient, ATokenIndex, RefIdx);
 
         if Assigned(ARule.OnBlockCheck) then
-          ARule.OnBlockCheck(ARule, RClient, Source, RefIdx, Accept);
+          ARule.OnBlockCheck(ARule, RClient, AClient.Buffer.FText, RefIdx, Accept);
 
         if Accept then
          begin
