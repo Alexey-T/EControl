@@ -4391,7 +4391,7 @@ var
   lCond: TecSingleTagCondition;
   lSavedTokens: array of TecSyntToken;
   SOldBufferLine, SPartial, SNewFull: UnicodeString;
-  NStartBufOffset, NLenOld, NLenNew, NCommonPrefix, NCommonLen, NLenDelta: integer;
+  NStartBufOffset, NLenOld, NLenNew, NCommonPrefix, NCommonSuffix, NLenDelta: integer;
   NTokCount, NTokIndexKeep, NTokIndexBeforeEdited, NTokIndexAfterEdited: integer;
   NFragStart, NFragsCnt, NPreNew, NSufFrag, NSufOld: integer;
   NWinCnt, NRefIdx, NLineY, NLineY2: integer;
@@ -4522,10 +4522,10 @@ begin
   NCommonPrefix := 0;
   while (NCommonPrefix < NLenOld) and (NCommonPrefix < NLenNew) and (SOldBufferLine[NCommonPrefix + 1] = ANewLineText[NCommonPrefix + 1]) do
     Inc(NCommonPrefix);
-  NCommonLen := 0;
-  while (NCommonLen < NLenOld - NCommonPrefix) and (NCommonLen < NLenNew - NCommonPrefix) and
-    (SOldBufferLine[NLenOld - NCommonLen] = ANewLineText[NLenNew - NCommonLen]) do
-    Inc(NCommonLen);
+  NCommonSuffix := 0;
+  while (NCommonSuffix < NLenOld - NCommonPrefix) and (NCommonSuffix < NLenNew - NCommonPrefix) and
+    (SOldBufferLine[NLenOld - NCommonSuffix] = ANewLineText[NLenNew - NCommonSuffix]) do
+    Inc(NCommonSuffix);
 
   //first token touching the edited range
   NTokIndexKeep := NTokIndexFirst;
