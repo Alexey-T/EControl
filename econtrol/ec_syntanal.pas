@@ -232,6 +232,13 @@ type
 
   TecTagConditionType = (tcEqual, tcNotEqual, tcMask, tcSkip, tcStrictMask);
 
+  //maps a (column, line) point of a token to its 0-based offset in the
+  //source text the caller checks the words against; used to address the
+  //token words without the token's StartPos/EndPos: after a fast-parse
+  //splice (SpliceLineFragment) they are stale in the tokens after the
+  //edited line, while PointStart/PointEnd stay valid always
+  TecPointToOffset = function(const APnt: TPoint): integer of object;
+
   { TecSingleTagCondition }
 
   TecSingleTagCondition = class(TCollectionItem)
@@ -249,10 +256,18 @@ type
     procedure UpdateRegexes;
   protected
     procedure AssignTo(Dest: TPersistent); override;
+    //the core of the word check: the word is Source[ASt..ASt+ALen-1],
+    //with the leading spaces trimmed (like GetStr(.., True) did)
+    function CheckTokenByRange(const Source: ecString; ATokenType, ASt, ALen: integer): Boolean;
   public
     constructor Create(Collection: TCollection); override;
     destructor Destroy; override;
     function CheckToken(const Source: ecString; const AToken: PecSyntToken): Boolean;
+    //the same check, but the token's word is addressed over AMap by the
+    //token's PointStart/PointEnd, never by StartPos/EndPos (stale after
+    //a fast-parse splice); AMap=nil reads like CheckToken
+    function CheckTokenAtPoints(const Source: ecString; const AToken: PecSyntToken;
+      AMap: TecPointToOffset): Boolean;
   published
     property TagList: TStrings read FTagList write SetTagList;
     property CondType: TecTagConditionType read FCondType write SetCondType default tcEqual;
@@ -376,6 +391,12 @@ type
     destructor Destroy; override;
     function Check(const Source: ecString; ATags: TecClientSyntAnalyzer;
                    ATagIndex: integer; var ARefIndex: integer): Boolean;
+    //the same check, but the token words are addressed over AMap by the
+    //token points, never by StartPos/EndPos (stale after a fast-parse
+    //splice); AMap=nil reads like Check
+    function CheckAtPoints(const Source: ecString; ATags: TecClientSyntAnalyzer;
+                   ATagIndex: integer; var ARefIndex: integer;
+                   AMap: TecPointToOffset): Boolean;
     property BlockEndCond: TecTagBlockCondition read FBlockEndCond write SetBlockEndCond;
     property TreeItemStyleObj: TecSyntaxFormat read FTreeItemStyleObj;
     property TreeGroupStyleObj: TecSyntaxFormat read FTreeGroupStyleObj;
@@ -619,6 +640,10 @@ type
     function GetTokenCount: integer; override;
     function GetTokenStr(AIndex: integer): ecString; override;
     function GetTokenStrEx(AIndex: integer; ATags: TecTokenList): ecString;
+    //0-based offset of APnt in the own buffer, by CaretToStr (O(1) by
+    //the line table); reads the point only: token StartPos/EndPos are
+    //stale after a fast-parse splice, points never are
+    function OffsetOfPointInBuffer(const APnt: TPoint): integer;
     function GetTokenType(AIndex: integer): integer; override;
     function CloseAtEnd(AStartTagIdx: integer): Boolean; virtual; abstract;
   protected
@@ -694,6 +719,10 @@ type
     FOnProgressBoth: TNotifyEvent;
     FOnUpdateBuffer: TNotifyEvent;
     FOnBlockReopen: TecBlockReopenEvent;
+    //scratch of SpliceLineFragment (see SplicedOffsetOfPoint): the edited
+    //line and its length delta, for the point-to-offset map of the NEW text
+    FSplicePointMapLine: integer;
+    FSplicePointMapDelta: integer;
 
     procedure UpdateFirstLineOfChange(var ALine: integer);
     procedure ClearDataOnChange;
@@ -755,6 +784,13 @@ type
     //False = not applicable, nothing is changed
     function SpliceLineFragment(AFragment: TecClientSyntAnalyzer; ALine: integer;
       const ANewLineText: UnicodeString; out AReason: string): Boolean;
+    //0-based offset of APnt in the NEW text of the last splice: the lines
+    //after the edited one (FSplicePointMapLine) shift by
+    //FSplicePointMapDelta. Valid only inside SpliceLineFragment (after
+    //the checks passed), it is the AMap of TecTagBlockCondition.CheckAtPoints
+    //for the block-rule chains below the edited line: their tokens are
+    //the tail, whose StartPos/EndPos the splice does not adjust
+    function SplicedOffsetOfPoint(const APnt: TPoint): integer;
     function PriorTokenAt(APos: integer): integer;
     function FindTokenAt(APos: integer): integer;
 
@@ -1488,16 +1524,37 @@ begin
 end;
 
 function TecSingleTagCondition.CheckToken(const Source: ecString; const AToken: PecSyntToken): Boolean;
+begin
+  Result := CheckTokenAtPoints(Source, AToken, nil);
+end;
+
+function TecSingleTagCondition.CheckTokenAtPoints(const Source: ecString;
+  const AToken: PecSyntToken; AMap: TecPointToOffset): Boolean;
+var
+  St, En: integer;
+begin
+  if not Assigned(AMap) then
+    Result := CheckTokenByRange(Source, AToken.TokenType,
+      AToken.Range.StartPos + 1, AToken.Range.EndPos - AToken.Range.StartPos)
+  else
+  begin
+    St := AMap(AToken.Range.PointStart);
+    En := AMap(AToken.Range.PointEnd);
+    Result := CheckTokenByRange(Source, AToken.TokenType, St + 1, En - St);
+  end;
+end;
+
+function TecSingleTagCondition.CheckTokenByRange(const Source: ecString;
+  ATokenType, ASt, ALen: integer): Boolean;
 var
   ReObj: TecRegExpr;
   SToken: ecString;
   i, N: integer;
-  St, Len: integer;
 begin
   Result := False;
   if FTokenTypes <> 0 then
    begin
-    Result := ((1 shl AToken.TokenType) and FTokenTypes) <> 0;
+    Result := ((1 shl ATokenType) and FTokenTypes) <> 0;
     if FCondType = tcSkip then Exit;
     if not Result then
     case FCondType of
@@ -1509,10 +1566,16 @@ begin
    end;
   if FTagList.Count > 0 then
    begin
+    // trim leading spaces, like GetStr(Source, True) did
+    while (ALen > 0) and (ASt > 0) and (ASt <= Length(Source)) and IsSpaceChar(Source[ASt]) do
+    begin
+      Inc(ASt);
+      Dec(ALen);
+    end;
     if FCondType in [tcMask, tcStrictMask] then
      begin
        UpdateRegexes;
-       SToken := AToken.GetStr(Source, True); // Alexey
+       SToken := Copy(Source, ASt, ALen); // Alexey
 
        for i := 0 to FTagList.Count - 1 do
         begin
@@ -1535,16 +1598,8 @@ begin
        // buffer: no SToken allocation, no UTF8Encode conversion
        // (P2b: plain TStringList again, items are ASCII in practice;
        // StringList_FindUnicodeBuffer is in ec_Lists)
-       St := AToken.Range.StartPos + 1;
-       Len := AToken.Range.EndPos - AToken.Range.StartPos;
-       // trim leading spaces, like GetStr(Source, True) did
-       while (Len > 0) and (St > 0) and (St <= Length(Source)) and IsSpaceChar(Source[St]) do
-       begin
-         Inc(St);
-         Dec(Len);
-       end;
-       if Len > 0 then
-         Result := StringList_FindUnicodeBuffer(TStringList(FTagList), @Source[St], Len, N)
+       if ALen > 0 then
+         Result := StringList_FindUnicodeBuffer(TStringList(FTagList), @Source[ASt], ALen, N)
        else
          Result := False;
        if FCondType = tcNotEqual then
@@ -1737,8 +1792,26 @@ end;
 
 function TecTagBlockCondition.Check(const Source: ecString;
   ATags: TecClientSyntAnalyzer; ATagIndex: integer; var ARefIndex: integer): Boolean;
+begin
+  Result := CheckAtPoints(Source, ATags, ATagIndex, ARefIndex, nil);
+end;
+
+function TecTagBlockCondition.CheckAtPoints(const Source: ecString;
+  ATags: TecClientSyntAnalyzer; ATagIndex: integer; var ARefIndex: integer;
+  AMap: TecPointToOffset): Boolean;
 var i, offs, idx, skipped, skip_cond, NConditions: integer;
     Cond: TecSingleTagCondition;
+
+  //the condition over the token idx: over AMap when it is set (the token
+  //words by the token points), by the token offsets otherwise
+  function MatchToken(ACond: TecSingleTagCondition): Boolean;
+  begin
+    if not Assigned(AMap) then
+      Result := ACond.CheckToken(Source, ATags[idx])
+    else
+      Result := ACond.CheckTokenAtPoints(Source, ATags[idx], AMap);
+  end;
+
 begin
   Result := False;
   offs := CheckOffset;
@@ -1762,16 +1835,16 @@ begin
           inc(i);
           inc(skip_cond);
           Cond := ConditionList[i];
-          while (idx >= 0) and not Cond.CheckToken(Source, ATags[idx]) do
+          while (idx >= 0) and not MatchToken(Cond) do
           begin
-            if not ConditionList[i - 1].CheckToken(Source, ATags[idx]) then
+            if not MatchToken(ConditionList[i - 1]) then
               Exit;
             dec(idx);
             inc(skipped);
           end;
           if idx < 0 then Exit;
         end;
-      if (idx < 0) or not Cond.CheckToken(Source, ATags[idx]) then Exit;
+      if (idx < 0) or not MatchToken(Cond) then Exit;
       inc(i);
     end;
 
@@ -2614,14 +2687,24 @@ end;
 function TecParserResults.GetTokenStrEx(AIndex: integer; ATags: TecTokenList): ecString;
 var
   Ptr: PecSyntToken;
+  St: integer;
 begin
   if AIndex >= 0 then
   begin
     Ptr := ATags._GetItemPtr(AIndex);
-    Result := FBuffer.SubString(Ptr.Range.StartPos + 1, Ptr.Range.EndPos - Ptr.Range.StartPos)
+    //by the token points: token StartPos/EndPos are not adjusted after a
+    //fast-parse splice (the tail after the edited line), the points are
+    //always valid, and CaretToStr is O(1) by the line table
+    St := FBuffer.CaretToStr(Ptr^.Range.PointStart);
+    Result := FBuffer.SubString(St + 1, FBuffer.CaretToStr(Ptr^.Range.PointEnd) - St)
   end
   else
     Result := '';
+end;
+
+function TecParserResults.OffsetOfPointInBuffer(const APnt: TPoint): integer;
+begin
+  Result := Buffer.CaretToStr(APnt);
 end;
 
 function TecParserResults.GetTokenStr(AIndex: integer): ecString;
@@ -4307,6 +4390,13 @@ begin
   Result := True;
 end;
 
+function TecClientSyntAnalyzer.SplicedOffsetOfPoint(const APnt: TPoint): integer;
+begin
+  Result := Buffer.CaretToStr(APnt);
+  if APnt.Y > FSplicePointMapLine then
+    Inc(Result, FSplicePointMapDelta);
+end;
+
 function TecClientSyntAnalyzer.SpliceLineFragment(AFragment: TecClientSyntAnalyzer;
   ALine: integer; const ANewLineText: UnicodeString; out AReason: string): Boolean;
 var
@@ -4316,13 +4406,18 @@ var
   lRelaxWordConds: array of TecSingleTagCondition;
   NTokIndexFirst, NTokIndexLast, NTokIndexDelta: integer;
 
-  //fragment token A vs old token B, AOffset = position of the fragment
-  //begin in coordinates of the old text
-  function SameTok(constref A: TecSyntToken; AOffset: integer;
+  //fragment token A vs old token B, AColDelta = column of the fragment
+  //begin in the coordinates of the old line. Compared by the line
+  //points: the old tokens' StartPos/EndPos can be stale (a previous
+  //splice on an earlier line did not adjust them), while PointStart/
+  //PointEnd are valid always. All fragment tokens lie on the fragment's
+  //edited line (checked below: 'mul_line_token_3'/'4'), all old window
+  //tokens lie on ALine ('mul_line_token_1'/'2'), so the columns compare
+  function SameTok(constref A: TecSyntToken; AColDelta: integer;
     constref B: TecSyntToken): Boolean;
   begin
-    Result := (A.Range.StartPos + AOffset = B.Range.StartPos) and
-      (A.Range.EndPos + AOffset = B.Range.EndPos) and
+    Result := (A.Range.PointStart.X + AColDelta = B.Range.PointStart.X) and
+      (A.Range.PointEnd.X + AColDelta = B.Range.PointEnd.X) and
       (A.Rule = B.Rule) and (A.TokenType = B.TokenType);
   end;
 
@@ -4367,8 +4462,8 @@ var
   //would always go the slow way. The tests (50 lexers, all token kinds,
   //insert/backspace/delete at start/middle/end) compare every fast way
   //result with a full re-parse, and pass for this relaxation
-  function TypeChangeSafe(const AOldSrc: ecString; AOld: PecSyntToken;
-    const ANewSrc: ecString; ANew: PecSyntToken): Boolean;
+  function TypeChangeSafe(AOldClient: TecClientSyntAnalyzer; AOld: PecSyntToken;
+    ANewClient: TecClientSyntAnalyzer; ANew: PecSyntToken): Boolean;
   var
     k: integer;
   begin
@@ -4376,8 +4471,10 @@ var
     if (AOld^.TokenType < 0) or (AOld^.TokenType > 31) then Exit;
     if (ANew^.TokenType < 0) or (ANew^.TokenType > 31) then Exit;
     for k := 0 to High(lRelaxWordConds) do
-      if lRelaxWordConds[k].CheckToken(AOldSrc, AOld) <>
-         lRelaxWordConds[k].CheckToken(ANewSrc, ANew) then Exit;
+      if lRelaxWordConds[k].CheckTokenAtPoints(AOldClient.Buffer.FText, AOld,
+           AOldClient.OffsetOfPointInBuffer) <>
+         lRelaxWordConds[k].CheckTokenAtPoints(ANewClient.Buffer.FText, ANew,
+           ANewClient.OffsetOfPointInBuffer) then Exit;
     Result := True;
   end;
 
@@ -4398,6 +4495,8 @@ var
   NStartBufOffset, NLenOld, NLenNew, NCommonPrefix, NLenDelta: integer;
   NTokCount, NTokIndexKeep, NTokIndexBeforeEdited, NTokIndexAfterEdited: integer;
   NFragStart, NFragsCnt, NPreNew, NSufFrag, NSufOld: integer;
+  NColDeltaFrag: integer;
+  MapSelf, MapFrag: TecPointToOffset;
   NWinCnt, NRefIdx, NLineY, NLineY2: integer;
   NIndentOld, NIndentNew: integer;
   bFound, bCntChanged: boolean;
@@ -4533,14 +4632,16 @@ begin
     Inc(NCommonSuffix);
   }
 
-  //first token touching the edited range
+  //first token touching the edited range; the window tokens lie on ALine,
+  //so their columns compare with NCommonPrefix (the offsets are not read:
+  //they can be stale after a previous splice on an earlier line)
   NTokIndexKeep := NTokIndexFirst;
-  while (NTokIndexKeep < NTokIndexLast) and (FTagList.InternalGet(NTokIndexKeep)^.Range.EndPos <= NStartBufOffset + NCommonPrefix) do
+  while (NTokIndexKeep < NTokIndexLast) and (FTagList.InternalGet(NTokIndexKeep)^.Range.PointEnd.X <= NCommonPrefix) do
     Inc(NTokIndexKeep);
   NFragStart := NStartBufOffset;
   if (NTokIndexKeep < NTokIndexLast) and
-    (FTagList.InternalGet(NTokIndexKeep)^.Range.StartPos - NStartBufOffset > EControlOptions.FastParseMaxLenBeforeToken) then
-    NFragStart := FTagList.InternalGet(NTokIndexKeep)^.Range.StartPos
+    (FTagList.InternalGet(NTokIndexKeep)^.Range.PointStart.X > EControlOptions.FastParseMaxLenBeforeToken) then
+    NFragStart := NStartBufOffset + FTagList.InternalGet(NTokIndexKeep)^.Range.PointStart.X
   else
     NTokIndexKeep := NTokIndexFirst;
 
@@ -4554,7 +4655,7 @@ begin
   //Not for the first line of the text (it has no preceding break in the
   //full text either) and not for fragments beginning mid-line (there the
   //preceding char is not a break). NFragStart is one less, so SameTok's
-  //position offsets are correct
+  //column delta below is correct
   bPrependBreak := (NFragStart = NStartBufOffset) and (ALine > 0);
   if bPrependBreak then
   begin
@@ -4563,6 +4664,12 @@ begin
   end
   else
     SPartial := Copy(ANewLineText, NFragStart - NStartBufOffset + 1, NLenNew - (NFragStart - NStartBufOffset)) + #10;
+  //column of the fragment begin in the coordinates of the line, for
+  //SameTok: with the prepended break the edited line is line 1 of the
+  //fragment and its token columns are the line columns (delta 0),
+  //without it the line is line 0 and its columns are relative to the
+  //fragment begin
+  NColDeltaFrag := NFragStart - NStartBufOffset + Ord(bPrependBreak);
   if not AFragment.ParseFragment(SPartial) then
   begin
     AReason := 'parse_error';
@@ -4743,7 +4850,7 @@ begin
   NTokIndexBeforeEdited := NTokIndexKeep;
   NPreNew := 0;
   while (NTokIndexBeforeEdited < NTokIndexLast) and (NPreNew < NFragsCnt) and
-    SameTok(lTokenList.InternalGet(NPreNew)^, NFragStart, FTagList.InternalGet(NTokIndexBeforeEdited)^) do
+    SameTok(lTokenList.InternalGet(NPreNew)^, NColDeltaFrag, FTagList.InternalGet(NTokIndexBeforeEdited)^) do
   begin
     Inc(NTokIndexBeforeEdited);
     Inc(NPreNew);
@@ -4767,7 +4874,7 @@ begin
   NTokIndexAfterEdited := NTokIndexLast;
   NSufFrag := NFragsCnt;
   while (NTokIndexAfterEdited > NTokIndexBeforeEdited) and (NSufFrag > NPreNew) and
-    SameTok(lTokenList.InternalGet(NSufFrag - 1)^, NFragStart - NLenDelta,
+    SameTok(lTokenList.InternalGet(NSufFrag - 1)^, NColDeltaFrag - NLenDelta,
       FTagList.InternalGet(NTokIndexAfterEdited - 1)^) do
   begin
     Dec(NTokIndexAfterEdited);
@@ -4804,12 +4911,17 @@ begin
   //  after the splice (before the function returns), so a chain which
   //  stopped matching makes the splice fail. Conditions without a word
   //  list match by token type only, like in the pairwise case
+  //the point-to-offset maps of the word checks below: old tokens over
+  //the own buffer (the old full text), fragment tokens over the fragment
+  //buffer (its line table addresses its own text)
+  MapSelf := Self.OffsetOfPointInBuffer;
+  MapFrag := AFragment.OffsetOfPointInBuffer;
   bCntChanged := (NTokIndexAfterEdited - NTokIndexBeforeEdited) <> (NSufFrag - NPreNew);
   if not bCntChanged then
   begin
     for i := 0 to NTokIndexAfterEdited - NTokIndexBeforeEdited - 1 do
-      if not TypeChangeSafe(Buffer.FText, FTagList.InternalGet(NTokIndexBeforeEdited + i),
-        AFragment.Buffer.FText, lTokenList.InternalGet(NPreNew + i)) then
+      if not TypeChangeSafe(Self, FTagList.InternalGet(NTokIndexBeforeEdited + i),
+        AFragment, lTokenList.InternalGet(NPreNew + i)) then
         begin
           AReason := 'type_safe_change';
           Exit;
@@ -4846,14 +4958,14 @@ begin
         bSomeOld := False;
         bAllOld := True;
         for k := NTokIndexBeforeEdited to NTokIndexAfterEdited - 1 do
-          if lCond.CheckToken(Buffer.FText, FTagList.InternalGet(k)) then
+          if lCond.CheckTokenAtPoints(Buffer.FText, FTagList.InternalGet(k), MapSelf) then
             bSomeOld := True
           else
             bAllOld := False;
         bSomeNew := False;
         bAllNew := True;
         for k := NPreNew to NSufFrag - 1 do
-          if lCond.CheckToken(AFragment.Buffer.FText, lTokenList.InternalGet(k)) then
+          if lCond.CheckTokenAtPoints(AFragment.Buffer.FText, lTokenList.InternalGet(k), MapFrag) then
             bSomeNew := True
           else
             bAllNew := False;
@@ -5095,25 +5207,27 @@ begin
   //  into Id/Symbol/Id, a typed quote makes a string constant swallow
   //  the rest of the line); the checks above verified such middles as
   //  a whole;
-  //- the tail items keep their slots: the lines below the edited one
-  //  don't move, so only the absolute positions StartPos/EndPos shift
-  //  by the length change of the line, PointStart/PointEnd (line,
-  //  column) are not touched; nothing to do at all when the line
-  //  length didn't change
+  //- the tail items keep their slots, and PointStart/PointEnd (line,
+  //  column) keep their values: the lines below the edited one don't
+  //  move, so their points stay valid. Their absolute StartPos/EndPos
+  //  are NOT shifted by the length delta of the line anymore: that
+  //  shift of the whole tail was the O(token count) part of the splice
+  //  (~32 ms per keystroke on the 9 MB typescript.js, ~1.35M tokens in
+  //  both lists). Nothing inside econtrol reads the tail offsets
+  //  before the next full re-parse rebuilds them: the fast path reads
+  //  the token words by the points, and the consumers of the published
+  //  data read PointStart/PointEnd only
   //The published token list gets the same operations: it holds the same
   //items as FTagList (checked above), so both lists stay equal, with
   //the same result as the full Tokens.Assign of UpdatePublicDataCore
 
-  //the tail first: the loop runs by the old indexes, the Insert/Delete
-  //of the window below shifts them
-  if NLenDelta <> 0 then
-    for i := NTokIndexLast to NTokCount - 1 do
-    begin
-      Inc(FTagList.InternalGet(i)^.Range.StartPos, NLenDelta);
-      Inc(FTagList.InternalGet(i)^.Range.EndPos, NLenDelta);
-      Inc(PublicData.Tokens.InternalGet(i)^.Range.StartPos, NLenDelta);
-      Inc(PublicData.Tokens.InternalGet(i)^.Range.EndPos, NLenDelta);
-    end;
+  //the point-to-offset map of the NEW text (used below by the range
+  //fixes and by the block-rule re-verification: their tail tokens have
+  //no valid offsets)
+  FSplicePointMapLine := ALine;
+  FSplicePointMapDelta := NLenDelta;
+
+  //the tail: nothing to do, see above
 
   //the window: the fragment tokens with adjusted positions
   SetLength(lFragTokens, NFragsCnt);
@@ -5195,7 +5309,10 @@ begin
     MapIdx(lRange.FEndCondIndex, idx);
     lRange.FEndCondIndex := idx;
     if lRange.StartIdx >= NTokIndexKeep then
-      lRange.StartPos := FTagList.InternalGet(lRange.StartIdx)^.Range.StartPos;
+      //by the points: the tail token offsets are not shifted by the
+      //splice, SplicedOffsetOfPoint maps into the NEW text
+      lRange.StartPos := SplicedOffsetOfPoint(
+        FTagList.InternalGet(lRange.StartIdx)^.Range.PointStart);
   end;
   //published fold ranges: re-copy from the remapped ranges (cheap: the
   //count is some hundreds at most, unlike all tokens)
@@ -5295,7 +5412,10 @@ begin
       if SNewFull = '' then
         SNewFull := Copy(Buffer.FText, 1, NStartBufOffset) + ANewLineText +
           Copy(Buffer.FText, NStartBufOffset + NLenOld + 1, MaxInt);
-      if not lBlockRule.Check(SNewFull, Self, lRange.FCondIndex + 1, NRefIdx) then
+      //the words of the chain tokens by their points: the tail tokens
+      //have no valid offsets after the splice
+      if not lBlockRule.CheckAtPoints(SNewFull, Self, lRange.FCondIndex + 1, NRefIdx,
+        Self.SplicedOffsetOfPoint) then
       begin
         AReason := 'count_change_cond_idx';
         Exit;
@@ -5563,6 +5683,20 @@ var
   rngtoken, rngResult: ecString;
   swp_idx, rngdir, rngoffset, rngmax: integer;
   to_rng: PecPublicDataFoldRange;
+
+  //0-based start/end offsets of a token, by its points: token
+  //StartPos/EndPos are stale after a fast-parse splice (the splice does
+  //not adjust them in the tail), the points are valid always
+  function TokStart(AIdx: integer): integer;
+  begin
+    Result := FBuffer.CaretToStr(Tags[AIdx].Range.PointStart);
+  end;
+
+  function TokEnd(AIdx: integer): integer;
+  begin
+    Result := FBuffer.CaretToStr(Tags[AIdx].Range.PointEnd);
+  end;
+
 begin
   idx := 0;
   Result := AFmtStr;
@@ -5765,15 +5899,15 @@ begin
 
          plmFromStart:
            begin
-              N := FBuffer.OffsetToOffsetOfLineStart(Tags[idx].Range.StartPos);
-              to_idx := Tags[idx].Range.EndPos;
+              N := FBuffer.OffsetToOffsetOfLineStart(TokStart(idx));
+              to_idx := TokEnd(idx);
               Insert(FBuffer.SubString(N, Min(to_idx - N + 1, EControlOptions.MaxLengthForSZFormat)), Result, i);
             end;
 
          plmToEnd:
            begin
-              to_idx := FBuffer.OffsetToOffsetOfLineEnd(Tags[idx].Range.EndPos);
-              N := Tags[idx].Range.StartPos;
+              to_idx := FBuffer.OffsetToOffsetOfLineEnd(TokEnd(idx));
+              N := TokStart(idx);
               Insert(FBuffer.SubString(N+1, Min(to_idx - N + 1, EControlOptions.MaxLengthForSZFormat)), Result, i);
               // Alexey: fixed SubString offset/len (2 patches)
               // Alexey: limited SubString length, for CudaText issue #3796
@@ -5791,7 +5925,7 @@ begin
                   rngResult := rngResult+' ...';
                   break;
                 end;
-                if  (rngResult <> '') and (idx > 0) and (Tags[idx-1].Range.EndPos <> Tags[idx].Range.StartPos) then //MZ fix
+                if  (rngResult <> '') and (idx > 0) and (TokEnd(idx-1) <> TokStart(idx)) then //MZ fix
                   rngResult := rngResult + ' ';
                 rngResult := rngResult + TagStr[idx];
                 inc( idx );  dec( rngmax );
@@ -5801,7 +5935,7 @@ begin
 
          plmFromLefterBracket: // Alexey
            begin
-             N := Tags[idx].Range.StartPos;
+             N := TokStart(idx);
              while N > 0 do
                begin
                  case FBuffer.FText[N] of
@@ -5815,7 +5949,7 @@ begin
                  end;
                  Dec(N);
                end;
-             to_idx := Tags[idx].Range.EndPos;
+             to_idx := TokEnd(idx);
              Insert(FBuffer.SubString(N + 1, Min(to_idx - N, EControlOptions.MaxLengthForSZFormat)), Result, i);
            end;
       end;
