@@ -2671,17 +2671,18 @@ end;
 
 function TecParserResults.GetTokenStrEx(AIndex: integer; ATags: TecTokenList): ecString;
 var
-  Ptr: PecSyntToken;
-  St: integer;
+  TokenPtr: PecSyntToken;
+  NStart, NEnd: integer;
 begin
   if AIndex >= 0 then
   begin
-    Ptr := ATags._GetItemPtr(AIndex);
+    TokenPtr := ATags._GetItemPtr(AIndex);
     //by the token points: token StartPos/EndPos are not adjusted after a
     //fast-parse splice (the tail after the edited line), the points are
     //always valid, and CaretToStr is O(1) by the line table
-    St := FBuffer.CaretToStr(Ptr^.Range.PointStart);
-    Result := FBuffer.SubString(St + 1, FBuffer.CaretToStr(Ptr^.Range.PointEnd) - St)
+    NStart := FBuffer.CaretToStr(TokenPtr^.Range.PointStart);
+    NEnd := FBuffer.CaretToStr(TokenPtr^.Range.PointEnd);
+    Result := FBuffer.SubString(NStart + 1, NEnd - NStart);
   end
   else
     Result := '';
@@ -5659,16 +5660,6 @@ function TecClientSyntAnalyzer.RangeFormat(const AFmtStr: ecString;
     Hans L. Werschner, Oct '07
 }
 
-var
-  N, i, j, to_idx: SizeInt;
-  idx: integer;
-  Ranges: TecPublicDataFoldRanges; //reference to PublicData.FoldRanges, no data is copied
-  rng: PecPublicDataFoldRange;
-  LineMode: TecParserLineMode;
-  rngtoken, rngResult: ecString;
-  swp_idx, rngdir, rngoffset, rngmax: integer;
-  to_rng: PecPublicDataFoldRange;
-
   //0-based start/end offsets of a token, by its points: token
   //StartPos/EndPos are stale after a fast-parse splice (the splice does
   //not adjust them in the tail), the points are valid always
@@ -5681,6 +5672,16 @@ var
   begin
     Result := FBuffer.CaretToStr(Tags[AIdx].Range.PointEnd);
   end;
+
+var
+  N, i, j, to_idx: SizeInt;
+  idx: integer;
+  Ranges: TecPublicDataFoldRanges; //reference to PublicData.FoldRanges, no data is copied
+  rng: PecPublicDataFoldRange;
+  LineMode: TecParserLineMode;
+  rngtoken, rngResult: ecString;
+  swp_idx, rngdir, rngoffset, rngmax: integer;
+  to_rng: PecPublicDataFoldRange;
 
 begin
   idx := 0;
