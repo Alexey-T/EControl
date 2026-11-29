@@ -182,7 +182,6 @@ type
     constructor Create(ARule: TRuleCollectionItem;
       AStartPos, AEndPos: integer;
       const APointStart, APointEnd: TPoint);
-    function GetStr(const Source: ecString; ATrimLeft: boolean=False): ecString; // Alexey
     function Style: TecSyntaxFormat;
     class operator =(const A, B: TecSyntToken): boolean;
   end;
@@ -1426,25 +1425,6 @@ begin
     TokenType := 0;
 end;
 
-function TecSyntToken.GetStr(const Source: ecString; ATrimLeft: boolean=False): ecString;
-// Alexey: added ATrimLeft
-var
-  St, Len, LenSource: integer;
-begin
-  St := Range.StartPos+1;
-  Len := Range.EndPos - Range.StartPos;
-  if ATrimLeft then
-  begin
-    LenSource := Length(Source);
-    while (Len>0) and (St<=LenSource) and IsSpaceChar(Source[St]) do
-    begin
-      Inc(St);
-      Dec(Len);
-    end;
-  end;
-  Result := Copy(Source, St, Len);
-end;
-
 class operator TecSyntToken.=(const A, B: TecSyntToken): boolean;
 begin
   Result := False;
@@ -1549,11 +1529,11 @@ function TecSingleTagCondition.CheckTokenByRange(const Source: ecString;
 var
   ReObj: TecRegExpr;
   SToken: ecString;
-  i, N: integer;
+  N, NLineLen, i: integer;
 begin
   Result := False;
   if FTokenTypes <> 0 then
-   begin
+  begin
     Result := ((1 shl ATokenType) and FTokenTypes) <> 0;
     if FCondType = tcSkip then Exit;
     if not Result then
@@ -1563,19 +1543,23 @@ begin
       tcNotEqual:
         Exit(True);
     end;
-   end;
+  end;
+
   if FTagList.Count > 0 then
-   begin
-    // trim leading spaces, like GetStr(Source, True) did
-    while (ALen > 0) and (ASt > 0) and (ASt <= Length(Source)) and IsSpaceChar(Source[ASt]) do
-    begin
-      Inc(ASt);
-      Dec(ALen);
-    end;
+  begin
     if FCondType in [tcMask, tcStrictMask] then
      begin
        UpdateRegexes;
-       SToken := Copy(Source, ASt, ALen); // Alexey
+
+       // trim leading spaces, for lexers which find tokens in indent-based folding
+       // TODO: check that such lexers exist
+       NLineLen := Length(Source);
+       while (ALen > 0) and (ASt <= NLineLen) and IsSpaceChar(Source[ASt]) do
+       begin
+         Inc(ASt);
+         Dec(ALen);
+       end;
+       SToken := Copy(Source, ASt, ALen);
 
        for i := 0 to FTagList.Count - 1 do
         begin
@@ -1592,7 +1576,8 @@ begin
 
           if Result then break;
         end;
-     end else
+     end
+     else
      begin
        // Search the sorted TStringList directly by the token's PWideChar
        // buffer: no SToken allocation, no UTF8Encode conversion
@@ -1605,7 +1590,7 @@ begin
        if FCondType = tcNotEqual then
          Result := not Result;
      end;
-   end
+  end
   else
     Result := FCondType <> tcNotEqual;
 end;
