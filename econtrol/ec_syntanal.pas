@@ -5244,12 +5244,19 @@ begin
     PublicData.Tokens.InternalGet(NTokIndexKeep + i)^ := lFragTokens[i];
   end;
   if NTokCountCreated > NTokCountInWindow then
-    //the line got more tokens: insert only the new ones
+  begin
+    //the line got more tokens: make room for the new ones in one tail
+    //shift (TFPSList.InsertRange of the ATSynEdit_FGL fork, the twin of
+    //DeleteRange below), then fill the opened slots, instead of per-item
+    //Insert (each Insert shifted the tail once per token)
+    FTagList.InsertRange(NTokIndexKeep + NTokCountInWindow, NTokCountCreated - NTokCountInWindow);
+    PublicData.Tokens.InsertRange(NTokIndexKeep + NTokCountInWindow, NTokCountCreated - NTokCountInWindow);
     for i := NTokCountInWindow to NTokCountCreated - 1 do
     begin
-      FTagList.Insert(NTokIndexKeep + i, lFragTokens[i]);
-      PublicData.Tokens.Insert(NTokIndexKeep + i, lFragTokens[i]);
-    end
+      FTagList.InternalGet(NTokIndexKeep + i)^ := lFragTokens[i];
+      PublicData.Tokens.InternalGet(NTokIndexKeep + i)^ := lFragTokens[i];
+    end;
+  end
   else
   if NTokCountCreated < NTokCountInWindow then
   begin
