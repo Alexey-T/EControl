@@ -4477,13 +4477,13 @@ var
   lBlockRule: TecTagBlockCondition;
   lCond: TecSingleTagCondition;
   lSavedTokens: array of TecSyntToken;
+  lMapSelf, lMapFrag: TecPointToOffset;
   SOldBufferLine, SPartial, SNewFull: UnicodeString;
   NStartBufOffset, NLenOld, NLenNew, NCommonPrefix, NLenDelta: integer;
   NTokCount, NTokIndexKeep, NTokIndexBeforeEdited, NTokIndexAfterEdited: integer;
-  NFragStart, NFragsCnt, NPreNew, NSufFrag, NSufOld: integer;
+  NFragStart, NTokCountCreated, NTokCountInWindow, NPreNew, NSufFrag, NSufOld: integer;
   NColDeltaFrag: integer;
-  MapSelf, MapFrag: TecPointToOffset;
-  NWinCnt, NRefIdx, NLineY, NLineY2: integer;
+  NRefIdx, NLineY, NLineY2: integer;
   NIndentOld, NIndentNew: integer;
   bFound, bCntChanged: boolean;
   bSomeOld, bSomeNew, bAllOld, bAllNew: boolean;
@@ -4676,13 +4676,13 @@ begin
   //read the fragment data directly: no publish of the fragment (it is
   //shown nowhere), FTagList holds the parsed tokens already
   lTokenList := AFragment.FTagList;
-  NFragsCnt := lTokenList.Count;
+  NTokCountCreated := lTokenList.Count;
 
   //a token captured the appended line-break: multi-line token. With the
   //prepended break the edited line is line 1 of the fragment, so a token
   //on line 0 (the prepended break itself, e.g. for a rule matching the
   //break char, or an "\A"-anchored rule) is rejected too
-  for i := 0 to NFragsCnt - 1 do
+  for i := 0 to NTokCountCreated - 1 do
   begin
     lToken := lTokenList.InternalGet(i)^;
     if bPrependBreak then
@@ -4753,7 +4753,7 @@ begin
       Exit;
     end;
 
-  for i := 0 to NFragsCnt - 1 do
+  for i := 0 to NTokCountCreated - 1 do
     if lTokenList.InternalGet(i)^.Rule is TecSubAnalyzerRule then
     begin
       AReason := 'sublexers_rule_new';
@@ -4778,13 +4778,13 @@ begin
   //line), so its first token may change only from the edit itself,
   //e.g. an edited keyword token loses its tag rule and becomes a
   //plain id ("return" of C++)
-  if (NTokIndexLast > NTokIndexFirst) <> (NFragsCnt > 0) then
+  if (NTokIndexLast > NTokIndexFirst) <> (NTokCountCreated > 0) then
   begin
     AReason := 'having_tokens_dif';
     Exit;
   end;
 
-  if NFragsCnt > 0 then
+  if NTokCountCreated > 0 then
   begin
     //the rule of the FIRST token of the fragment must keep (only for a
     //fragment beginning mid-line: the text before its begin is cut, so
@@ -4835,7 +4835,7 @@ begin
   //changed), so the text boundary is not used
   NTokIndexBeforeEdited := NTokIndexKeep;
   NPreNew := 0;
-  while (NTokIndexBeforeEdited < NTokIndexLast) and (NPreNew < NFragsCnt) and
+  while (NTokIndexBeforeEdited < NTokIndexLast) and (NPreNew < NTokCountCreated) and
     SameTok(lTokenList.InternalGet(NPreNew)^, NColDeltaFrag, FTagList.InternalGet(NTokIndexBeforeEdited)^) do
   begin
     Inc(NTokIndexBeforeEdited);
@@ -4843,7 +4843,7 @@ begin
   end;
 
   NLenDelta := NLenNew - NLenOld;
-  NTokIndexDelta := NFragsCnt - (NTokIndexLast - NTokIndexKeep);
+  NTokIndexDelta := NTokCountCreated - (NTokIndexLast - NTokIndexKeep);
   SetLength(lMap, NTokIndexLast - NTokIndexFirst);
   for i := 0 to High(lMap) do
     lMap[i] := -1;
@@ -4858,7 +4858,7 @@ begin
   //"const" is inside the common suffix of "consta", but the token
   //changed), so the text boundary is not used
   NTokIndexAfterEdited := NTokIndexLast;
-  NSufFrag := NFragsCnt;
+  NSufFrag := NTokCountCreated;
   while (NTokIndexAfterEdited > NTokIndexBeforeEdited) and (NSufFrag > NPreNew) and
     SameTok(lTokenList.InternalGet(NSufFrag - 1)^, NColDeltaFrag - NLenDelta,
       FTagList.InternalGet(NTokIndexAfterEdited - 1)^) do
@@ -4900,8 +4900,8 @@ begin
   //the point-to-offset maps of the word checks below: old tokens over
   //the own buffer (the old full text), fragment tokens over the fragment
   //buffer (its line table addresses its own text)
-  MapSelf := Self.OffsetOfPointInBuffer;
-  MapFrag := AFragment.OffsetOfPointInBuffer;
+  lMapSelf := Self.OffsetOfPointInBuffer;
+  lMapFrag := AFragment.OffsetOfPointInBuffer;
   bCntChanged := (NTokIndexAfterEdited - NTokIndexBeforeEdited) <> (NSufFrag - NPreNew);
   if not bCntChanged then
   begin
@@ -4944,14 +4944,14 @@ begin
         bSomeOld := False;
         bAllOld := True;
         for k := NTokIndexBeforeEdited to NTokIndexAfterEdited - 1 do
-          if lCond.CheckTokenAtPoints(Buffer.FText, FTagList.InternalGet(k), MapSelf) then
+          if lCond.CheckTokenAtPoints(Buffer.FText, FTagList.InternalGet(k), lMapSelf) then
             bSomeOld := True
           else
             bAllOld := False;
         bSomeNew := False;
         bAllNew := True;
         for k := NPreNew to NSufFrag - 1 do
-          if lCond.CheckTokenAtPoints(AFragment.Buffer.FText, lTokenList.InternalGet(k), MapFrag) then
+          if lCond.CheckTokenAtPoints(AFragment.Buffer.FText, lTokenList.InternalGet(k), lMapFrag) then
             bSomeNew := True
           else
             bAllNew := False;
@@ -5101,7 +5101,7 @@ begin
   //text), and the line's data is not comparable. After the comparison
   //the fragment is parsed back, so the splice below continues with the
   //original line data
-  if (NFragsCnt > 0) and (NSufOld = 0) then
+  if (NTokCountCreated > 0) and (NSufOld = 0) then
   begin
     if ALine + 1 < Buffer.Count then
     begin
@@ -5111,8 +5111,8 @@ begin
         AReason := 'frag_rule';
         Exit;
       end;
-      SetLength(lSavedTokens, NFragsCnt);
-      for i := 0 to NFragsCnt - 1 do
+      SetLength(lSavedTokens, NTokCountCreated);
+      for i := 0 to NTokCountCreated - 1 do
         lSavedTokens[i] := lTokenList.InternalGet(i)^;
       if bPrependBreak then
         NLineY := 1
@@ -5138,7 +5138,7 @@ begin
         if lToken.Range.PointStart.Y < NLineY then Continue;
         //a token of the line ending on a later line: the construct
         //crossed the line end
-        if (k >= NFragsCnt) or (lToken.Range.PointEnd.Y > NLineY) then
+        if (k >= NTokCountCreated) or (lToken.Range.PointEnd.Y > NLineY) then
         begin
           AReason := 'frag_later_line';
           Exit;
@@ -5153,7 +5153,7 @@ begin
          end;
         Inc(k);
       end;
-      if k <> NFragsCnt then
+      if k <> NTokCountCreated then
       begin
         AReason := 'frag_count_bad';
         Exit;
@@ -5216,8 +5216,8 @@ begin
   //the tail: nothing to do, see above
 
   //the window: the fragment tokens with adjusted positions
-  SetLength(lFragTokens, NFragsCnt);
-  for i := 0 to NFragsCnt - 1 do
+  SetLength(lFragTokens, NTokCountCreated);
+  for i := 0 to NTokCountCreated - 1 do
   begin
     lToken := lTokenList.InternalGet(i)^;
     lToken.Range.StartPos := lToken.Range.StartPos + NFragStart;
@@ -5237,25 +5237,25 @@ begin
     lFragTokens[i] := lToken;
   end;
 
-  NWinCnt := NTokIndexLast - NTokIndexKeep;
-  for i := 0 to Min(NFragsCnt, NWinCnt) - 1 do
+  NTokCountInWindow := NTokIndexLast - NTokIndexKeep;
+  for i := 0 to Min(NTokCountCreated, NTokCountInWindow) - 1 do
   begin
     FTagList.InternalGet(NTokIndexKeep + i)^ := lFragTokens[i];
     PublicData.Tokens.InternalGet(NTokIndexKeep + i)^ := lFragTokens[i];
   end;
-  if NFragsCnt > NWinCnt then
+  if NTokCountCreated > NTokCountInWindow then
     //the line got more tokens: insert only the new ones
-    for i := NWinCnt to NFragsCnt - 1 do
+    for i := NTokCountInWindow to NTokCountCreated - 1 do
     begin
       FTagList.Insert(NTokIndexKeep + i, lFragTokens[i]);
       PublicData.Tokens.Insert(NTokIndexKeep + i, lFragTokens[i]);
     end
   else
-  if NFragsCnt < NWinCnt then
+  if NTokCountCreated < NTokCountInWindow then
   begin
     //the line got fewer tokens: delete only the excess
-    FTagList.DeleteRange(NTokIndexKeep + NFragsCnt, NTokIndexKeep + NWinCnt - 1);
-    PublicData.Tokens.DeleteRange(NTokIndexKeep + NFragsCnt, NTokIndexKeep + NWinCnt - 1);
+    FTagList.DeleteRange(NTokIndexKeep + NTokCountCreated, NTokIndexKeep + NTokCountInWindow - 1);
+    PublicData.Tokens.DeleteRange(NTokIndexKeep + NTokCountCreated, NTokIndexKeep + NTokCountInWindow - 1);
   end;
 
   //Sub-lexer blocks after the edited line: shift their positions like
@@ -5327,7 +5327,7 @@ begin
       FStateChanges.Add(lStateChange);
     end;
 
-  if NFragsCnt > 0 then
+  if NTokCountCreated > 0 then
   begin
     TokenIndexer[ALine] := NTokIndexKeep;
     lToken := FTagList.InternalGet(NTokIndexKeep)^;
