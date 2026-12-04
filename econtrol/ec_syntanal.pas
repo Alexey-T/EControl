@@ -4488,6 +4488,7 @@ var
   bFound, bCntChanged: boolean;
   bSomeOld, bSomeNew, bAllOld, bAllNew: boolean;
   bIndentedFolding, bBlankOld, bBlankNew: boolean;
+  bDisableFolding: boolean;
   bPrependBreak: boolean;
   i, j, k, idx: integer;
 
@@ -4514,7 +4515,16 @@ begin
     AReason := 'not_finished';
     Exit;
   end;
-  if (FOpenedBlocks.Count > 0) then
+  //a huge text has folding disabled (GetDisabledFolding:
+  //MaxLinesWhenParserEnablesFolding): the main parse checks no folding
+  //rules (SelectTokenFormat takes the no-fold region of its dispatch
+  //cache, so only the tag-detect rules still fire), builds no fold
+  //ranges and no opened blocks. The fold-range checks below are all
+  //about data which does not exist then, so they must not reject the
+  //splice; the condition-flip check keeps only the tag-detect rules,
+  //whose chains still re-style a token below the line
+  bDisableFolding := GetDisabledFolding;
+  if (FOpenedBlocks.Count > 0) and not bDisableFolding then
   begin
     AReason := 'opened_blocks';
     Exit;
@@ -4668,7 +4678,7 @@ begin
   //ranges - and below they have no main counterpart, which would reject
   //the splice ('frag_used'), while a full re-parse creates no ranges
   //either. Drop them like the main parse does
-  if GetDisabledFolding then
+  if bDisableFolding then
   begin
     AFragment.FRanges.Clear;
     AFragment.FOpenedBlocks.Clear;
@@ -4919,12 +4929,14 @@ begin
     //computed over the whole range span - a line with unclosed brackets
     //()[]{} inside the block extends the block end (CheckBracketsClosed),
     //so a changed token count, which can change the bracket balance of
-    //the edited line, can move the ends of the ranges below
-    if bIndentedFolding then
+    //the edited line, can move the ends of the ranges below. No ranges
+    //exist when the folding is disabled for the huge text
+    if bIndentedFolding and not bDisableFolding then
     begin
       AReason := 'indent_based_unclosed';
       Exit;
     end;
+    if not bDisableFolding then
     for i := 0 to FRanges.Count - 1 do
     begin
       lRange := TecTextRange(FRanges[i]);
@@ -4938,6 +4950,12 @@ begin
     begin
       lBlockRule := FOwner.BlockRules[i];
       if lBlockRule.BlockType = btLineBreak then Continue;
+      //folding is disabled for the huge text: the main parse checks no
+      //range rules, so their conditions cannot change anything - only
+      //the tag-detect rules still fire and re-style tokens (the same
+      //filter as SelectTokenFormat makes with ADisableFolding)
+      if bDisableFolding and
+         (lBlockRule.BlockType in [btRangeStart, btRangeEnd]) then Continue;
       for j := 0 to lBlockRule.ConditionList.Count - 1 do
       begin
         lCond := lBlockRule.ConditionList[j];
@@ -4968,7 +4986,9 @@ begin
   //a range must not END on an edited token: such a block can begin on
   //another line, the fragment of one line cannot re-verify its end. A
   //block beginning on an edited token is ok: the fragment re-detects
-  //it and the check of the fragment ranges below compares them
+  //it and the check of the fragment ranges below compares them.
+  //No ranges exist when the folding is disabled for the huge text
+  if not bDisableFolding then
   for i := 0 to FRanges.Count - 1 do
   begin
     lRange := TecTextRange(FRanges[i]);
@@ -5003,7 +5023,9 @@ begin
     for i := 0 to NTokIndexAfterEdited - NTokIndexBeforeEdited - 1 do
       lMap[NTokIndexBeforeEdited + i - NTokIndexFirst] := NTokIndexKeep + NPreNew + i;
 
-  //all ranges must keep valid token indexes
+  //all ranges must keep valid token indexes. No ranges exist when the
+  //folding is disabled for the huge text
+  if not bDisableFolding then
   for i := 0 to FRanges.Count - 1 do
   begin
     lRange := TecTextRange(FRanges[i]);
@@ -5034,50 +5056,55 @@ begin
     end;
   end;
 
-  //blocks beginning in the replaced part: the fragment must find the same ones
+  //blocks beginning in the replaced part: the fragment must find the same ones.
+  //No ranges exist when the folding is disabled for the huge text, the
+  //fragment's ones are dropped above
   //read the fragment data directly: no publish of the fragment, the same
   //copy CopyRangesFold does for a publish, into a local array
   AFragment.CopyRangesFold(lRangeList);
   SetLength(lFragUsed, Length(lRangeList));
-  for i := 0 to FRanges.Count - 1 do
+  if not bDisableFolding then
   begin
-    lRange := TecTextRange(FRanges[i]);
-    if (lRange.StartIdx < NTokIndexKeep) or (lRange.StartIdx >= NTokIndexLast) then Continue;
-    MapIdx(lRange.StartIdx, idx);
-    bFound := False;
-    for j := 0 to High(lRangeList) do
-      if (not lFragUsed[j]) and (lRangeList[j].Rule = lRange.Rule) and (lRangeList[j].StartIdx = idx - NTokIndexKeep) then
-      begin
-        lFragUsed[j] := True;
-        bFound := True;
-        Break;
-      end;
-    if not bFound then
+    for i := 0 to FRanges.Count - 1 do
     begin
-      //a block which begins on the line, but whose rule fires only on
-      //a later line (FCondIndex-CheckOffset is the cond0 token, e.g.
-      //the "{" of a C++ function signature): the one-line fragment
-      //cannot re-detect it. Keep the old range when the edit is left
-      //of the range start token: the rule chain of the block begins
-      //at that token or right of it, so the edit cannot change the
-      //detection. An edit on/right of the start token still goes the
-      //old way (mostly already rejected by the range-end checks above)
-      if (lRange.FCondIndex - lRange.Rule.CheckOffset < NTokIndexLast) or
-         (NTokIndexAfterEdited > lRange.StartIdx) then
+      lRange := TecTextRange(FRanges[i]);
+      if (lRange.StartIdx < NTokIndexKeep) or (lRange.StartIdx >= NTokIndexLast) then Continue;
+      MapIdx(lRange.StartIdx, idx);
+      bFound := False;
+      for j := 0 to High(lRangeList) do
+        if (not lFragUsed[j]) and (lRangeList[j].Rule = lRange.Rule) and (lRangeList[j].StartIdx = idx - NTokIndexKeep) then
+        begin
+          lFragUsed[j] := True;
+          bFound := True;
+          Break;
+        end;
+      if not bFound then
       begin
-        AReason := 'range_not_found';
+        //a block which begins on the line, but whose rule fires only on
+        //a later line (FCondIndex-CheckOffset is the cond0 token, e.g.
+        //the "{" of a C++ function signature): the one-line fragment
+        //cannot re-detect it. Keep the old range when the edit is left
+        //of the range start token: the rule chain of the block begins
+        //at that token or right of it, so the edit cannot change the
+        //detection. An edit on/right of the start token still goes the
+        //old way (mostly already rejected by the range-end checks above)
+        if (lRange.FCondIndex - lRange.Rule.CheckOffset < NTokIndexLast) or
+           (NTokIndexAfterEdited > lRange.StartIdx) then
+        begin
+          AReason := 'range_not_found';
+          Exit;
+        end;
+        Continue;
+      end;
+    end;
+
+    for j := 0 to High(lFragUsed) do
+      if not lFragUsed[j] then
+      begin
+        AReason := 'frag_used';
         Exit;
       end;
-      Continue;
-    end;
   end;
-
-  for j := 0 to High(lFragUsed) do
-    if not lFragUsed[j] then
-    begin
-      AReason := 'frag_used';
-      Exit;
-    end;
 
   //the last token of the line was not reproduced by the fragment (the
   //suffix match above paired no trailing token: the edit changed it, or
@@ -5389,8 +5416,9 @@ begin
   //rules are checked: their chain-end is FCondIndex, the ranges of other
   //rule kinds either don't exist (btTagDetect re-styles a token only) or
   //have no multi-condition chains in practice (btRangeEnd of the C++
-  //lexer is a lone '}')
-  if bCntChanged then
+  //lexer is a lone '}'). No ranges exist when the folding is disabled
+  //for the huge text
+  if bCntChanged and not bDisableFolding then
   begin
     SNewFull := '';
     for i := 0 to FRanges.Count - 1 do
