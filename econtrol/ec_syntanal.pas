@@ -759,6 +759,7 @@ type
     EventParseNeeded: TEvent;
     EventParseIdle: TEvent;
     CriSecForData: TCriticalSection;
+    CriSecForParse: TCriticalSection;
 
     //True after the whole text was parsed (by the thread or by
     //ParseFragment); False after Stop/Clear/text change
@@ -1322,48 +1323,53 @@ begin
     if An.EventParseNeeded.WaitFor(100)<>wrSignaled then
       Continue;
 
-    An.EventParseIdle.ResetEvent;
-    //Synchronize(DummyProc); //otherwise editor is not highlighted
-    FTickParseBegin:= GetTickCount64;
+    An.CriSecForParse.Enter;
+    try
+      An.EventParseIdle.ResetEvent;
+      //Synchronize(DummyProc); //otherwise editor is not highlighted
+      FTickParseBegin:= GetTickCount64;
 
-    repeat
-      if Terminated then Exit;
-      if Application.Terminated then Exit;
+      repeat
+        if Terminated then Exit;
+        if Application.Terminated then Exit;
 
-      try
-        An.FChangeOccured := False;
-        Synchronize(ThreadUpdateBuffer);
-        Res := An.ParseInThread;
-        EditorParserExceptionMessage:= '';
-      except
-        on E: Exception do
-        begin
-          EditorParserExceptionMessage:= 'Exception: '+E.ClassName+', message: '+E.Message;
-          AppLogException(E, 'An.ParseInThread in TecParserThread.Execute');
-          Res := eprAppTerminated;
-        end;
-      end;
-
-      case Res of
-        eprNormal:
+        try
+          An.FChangeOccured := False;
+          Synchronize(ThreadUpdateBuffer);
+          Res := An.ParseInThread;
+          EditorParserExceptionMessage:= '';
+        except
+          on E: Exception do
           begin
-            if An.FChangeOccured then
-              Continue
-            else
-              Break;
+            EditorParserExceptionMessage:= 'Exception: '+E.ClassName+', message: '+E.Message;
+            AppLogException(E, 'An.ParseInThread in TecParserThread.Execute');
+            Res := eprAppTerminated;
           end;
-        eprAppTerminated:
-          Break;
-        eprBufferInvalidated:
-          Continue;
-      end;
-    until False;
+        end;
 
-    FTickParseEnd:= GetTickCount64;
-    if not Terminated and not Application.Terminated then
-      Synchronize(ThreadParseDone);
+        case Res of
+          eprNormal:
+            begin
+              if An.FChangeOccured then
+                Continue
+              else
+                Break;
+            end;
+          eprAppTerminated:
+            Break;
+          eprBufferInvalidated:
+            Continue;
+        end;
+      until False;
 
-    An.EventParseIdle.SetEvent;
+      FTickParseEnd:= GetTickCount64;
+      if not Terminated and not Application.Terminated then
+        Synchronize(ThreadParseDone);
+
+      An.EventParseIdle.SetEvent;
+    finally
+      An.CriSecForParse.Leave;
+    end;
   until False;
 end;
 
@@ -3558,6 +3564,7 @@ begin
   PublicData := PublicData_A;
 
   CriSecForData := TCriticalSection.Create;
+  CriSecForParse := TCriticalSection.Create;
 
   if AWithThread then
   begin
@@ -3589,6 +3596,7 @@ begin
 
   FreeAndNil(EventParseIdle);
   FreeAndNil(EventParseNeeded);
+  FreeAndNil(CriSecForParse);
   FreeAndNil(CriSecForData);
 
   //buffers are freed with the analyzer; PublicData just points to one of them
