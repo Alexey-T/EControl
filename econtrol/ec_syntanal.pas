@@ -5096,8 +5096,7 @@ begin
         //at that token or right of it, so the edit cannot change the
         //detection. An edit on/right of the start token still goes the
         //old way (mostly already rejected by the range-end checks above)
-        if not Assigned(lRange.Rule) or
-           (lRange.FCondIndex - lRange.Rule.CheckOffset < NTokIndexLast) or
+        if (Assigned(lRange.Rule) and (lRange.FCondIndex - lRange.Rule.CheckOffset < NTokIndexLast)) or
            (NTokIndexAfterEdited > lRange.StartIdx) then
         begin
           AReason := 'range_not_found';
