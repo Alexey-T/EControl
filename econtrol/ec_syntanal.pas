@@ -1171,7 +1171,8 @@ var
 implementation
 
 uses
-  Forms, Dialogs, Math;
+  Forms, Dialogs, Math,
+  ATStringProc;
 
 const
   //all lexers which need indent-based folding, must have this value
@@ -6370,10 +6371,10 @@ begin
   for i := 0 to FFormats.Count-1 do
   begin
     Fmt := FFormats[i];
-    if Pos(','+Fmt.DisplayName+',', ','+StylesOfComments+',')>0 then
+    if IsStringInCommaSeparatedList(Fmt.DisplayName, StylesOfComments) then
       Fmt.TokenKind := etkComment
     else
-    if Pos(','+Fmt.DisplayName+',', ','+StylesOfStrings+',')>0 then
+    if IsStringInCommaSeparatedList(Fmt.DisplayName, StylesOfStrings) then
       Fmt.TokenKind := etkString;
   end;
 end;
