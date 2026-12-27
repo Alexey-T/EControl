@@ -540,16 +540,9 @@ type
     property Items[Index: integer]: TecSubAnalyzerRule read GetItem; default;
   end;
 
-// *******************************************************************
-//  Parser classes
-//
-// *******************************************************************
-
-
-// *******************************************************************
-//  Syntax analizer for single client
-//            container of description objects
-// *******************************************************************
+//*******************************************************************
+// Parser classes
+//*******************************************************************
 
   TecTokenList = GRangeList<TecSyntToken>;
   TecSubLexerRanges = GRangeList<TecSubLexerRange>;
@@ -558,19 +551,7 @@ type
 
   { TecPublicDataFoldRange }
 
-  // Snapshot item of TecPublicData.FoldRanges (analysis doc, P5.3,
-  // "array of record" continuation): plain record with the fields of the
-  // old TecTextRange object copy. Filled by CopyRangesFold() with a single
-  // array allocation, no per-item objects are created/freed.
-  // No TecTextRange references are kept: those objects live in the
-  // analyzer's FRanges and are freed by any next re-parse (e.g. by
-  // UpdateFoldRangesOnChange deleting changed ranges), so object
-  // references in a published snapshot dangle very easily, and readers
-  // of an older snapshot crashed on them. Rule is the only reference
-  // kept: rule objects live with the lexer itself, not with the parse.
-  // Parent is the index of the parent item in the same FoldRanges array
-  // (-1 for top-level items), so the snapshot is fully self-contained:
-  // readers can walk the parent chain at any snapshot age.
+  PecPublicDataFoldRange = ^TecPublicDataFoldRange;
   TecPublicDataFoldRange = record
     StartPos: integer;
     StartIdx: integer;
@@ -582,10 +563,6 @@ type
     function IsClosed: boolean; //EndIdx <> -1
   end;
 
-  PecPublicDataFoldRange = ^TecPublicDataFoldRange;
-
-  // Published fold-range snapshot: flat array of records instead of a
-  // TSortedList of TecTextRange copies (P5.3b).
   TecPublicDataFoldRanges = array of TecPublicDataFoldRange;
 
   { TecPublicData }
