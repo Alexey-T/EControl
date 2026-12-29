@@ -24,7 +24,7 @@
     </CompilerOptions>
     <Description Value="Core of EControl Syntax Editor SDK. Contains parser (syntax analyzer) of source codes."/>
     <License Value="Licensed for open-source only. See readme.txt."/>
-    <Version Major="3" Minor="2"/>
+    <Version Major="3" Minor="3"/>
     <Files>
       <Item>
         <Filename Value="ec_gramma.pas"/>
